@@ -1,0 +1,26 @@
+# Rust / Tauri build output
+/target/
+/src-tauri/target/
+
+# Node / frontend
+node_modules/
+/dist/
+/src-tauri/dist/
+*.local
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Test and runtime artifacts
+/playwright-report/
+/test-results/
+/coverage/
+*.log

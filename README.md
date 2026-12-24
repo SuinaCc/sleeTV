@@ -2,65 +2,103 @@
 
 SleeTV 是一个基于 **Rust + Tauri 2 + React + TypeScript** 的 Windows 桌面影视聚合与播放客户端，参考 TVBox 的产品形态，面向能够自行准备合法授权配置源的技术用户。
 
-> **当前状态：已实现应用代码并完成构建（v1.0.0）。** 已实现 TVBox 配置导入、点播浏览/搜索/详情/播放、本地媒体代理、外部播放器，以及 **Android Spider Runtime**（Android ART 真实运行原始加固 TVBox Spider 插件与 ARM Native 库）与 **JS Spider Runtime**（内置 Node / drpy2）。详见 [饭太硬全量点播源兼容报告](docs/spider-compatibility-report.md)。
+**一个 `SleeTV.exe` 即可运行**：内置轻量 Guard Runtime 与 JS Spider Runtime，无需第三方模拟器、无需 Android 桌面、无需手动安装 APK。
 
-## 功能规划
+## 特性
 
-- 多仓配置导入、解析、启停与失败隔离
-- 点播分类、海报墙、详情、线路与选集
-- HLS / MP4 / 常见直链内置播放
-- M3U / M3U8 / TXT 直播源与换台
-- 跨已启用仓库的聚合搜索
-- 收藏、观看历史与断点续播
-- PotPlayer、VLC、mpv、MPC-HC、系统默认及自定义外部播放器
-- 2026 现代桌面视觉、深浅主题、高 DPI 适配与克制动效
+- **TVBox 配置导入**：多仓配置导入、解析、启停与失败隔离
+- **点播浏览**：分类、海报墙、详情、线路与选集
+- **播放**：HLS / MP4 / 常见直链内置播放，支持 UA / Referer 注入与 m3u8 重写
+- **直播**：M3U / M3U8 / TXT 直播源与换台
+- **搜索**：跨已启用仓库的聚合搜索
+- **个人数据**：收藏、观看历史与断点续播
+- **外部播放器**：PotPlayer、VLC、mpv、MPC-HC、系统默认及自定义播放器
+- **界面**：现代桌面视觉、深浅主题、高 DPI 适配
+- **本地优先**：数据保存在 `%APPDATA%\SleeTV`，无账号、无服务端、不上传观看行为
 
-## 技术与平台
+## 内置 Spider 运行时
 
-- **目标平台**：Windows 10 19045+ / Windows 11 21H2+，x64
-- **运行时**：Tauri 2 + WebView2
-- **核心**：Rust、SQLite、reqwest
-- **界面**：React、TypeScript、Vite、ArtPlayer、hls.js
-- **数据**：保存在 `%APPDATA%\SleeTV`，无账号、无服务端、不上传观看行为
+### Guard Runtime（加固 TVBox Spider，免模拟器）
 
-## Spider 运行时（TVBox 兼容）
+面向饭太硬等 `csp_*Guard` 加固插件（加密 Dex + ARM Native 解密器）：
 
-- **Android Spider Runtime**：宿主 APK `android-host/sleettv-spider-host.apk`（已内嵌进 EXE）运行在 Android 模拟器/设备（雷电模拟器 LDPlayer14，Android 14）中，通过 `DexClassLoader` 加载原始 TVBox 插件（如加固 `spider.bin`），反射调用 CatVod `Init.init` / `Init.getSpider`，暴露 `127.0.0.1:17980` 本地 JSON-RPC。sleeTV 自动完成 adb 探测、模拟器拉起、APK 安装、端口转发、插件推送与生命周期管理（启动/重启/停止）。
-- **JS Spider Runtime**：内置 `js-runtime/`（drpy2 + cheerio + crypto-js），由本机 Node.js 18+ 执行，无需额外安装。
-- **使用**：导入自己的 TVBox 配置 → 设置 →「Spider 运行时」→ 启动；加固 Guard 站点首次访问有约 1–2 秒解密初始化耗时。首次使用需本机已安装雷电模拟器（或在设置中填写其它 adb 路径/设备序列号）。
-- **实测结果**：饭太硬配置 49 个站点（46 个 Guard 站点 + 3 个 JS 蜘蛛）全部可加载，**27 个源端到端可播**（26 个加固 Guard + 1 个 JS），其余受限源均有明确原因。完整表格、修改代码与复现步骤见 [docs/spider-compatibility-report.md](docs/spider-compatibility-report.md)，测试脚本与结果在 `tests/spider-compat/`。
+- 不启动任何 Android 模拟器或 Android 桌面，不安装宿主 APK，不依赖 adb / 第三方软件
+- 首次访问 Guard 站点时，应用自动解压内置组件（约 53.6 MB）并启动本机 JVM 侧车进程
+- 流程：`unidbg` 指令级模拟壳的 native 解密方法还原出 `classes.dex` → 修补后的 `dex2jar` 翻译为 JVM 字节码 → 宿主机 JVM 加载并反射调用 Spider 接口，Android / CatVod API 由内置 shim 提供
+- 解密结果按插件缓存，二次进入直接命中缓存（约 0.15 秒）
+- 资源占用：GuardHost 加载插件后进程内存约 88 MB
+
+### JS Runtime（drpy / drpy2）
+
+- 内置 `drpy2`、`cheerio`、`crypto-js` 打包产物，由本机 Node.js 子进程执行
+- Node 路径可在设置中指定；检测顺序包括程序数据目录下的 `js_runtime/node.exe` 与系统常见安装位置
+
+### 本地媒体代理
+
+- 内置本地代理处理播放请求，按站点注入请求头、重写 m3u8 分片地址，并兼容部分特殊占位播放地址
+
+## 兼容情况
+
+以饭太硬配置的 46 个 `csp_*Guard` 站点批量实测（v3）：
+
+| 结果 | 数量 |
+|---|---|
+| 直接解析出真实可播放地址 | 14 |
+| 可完整运行但未直接返回可播地址（B 站系公开 API 波动等） | 9 |
+| 可到详情、播放为空 | 5 |
+| 详情为空 | 3 |
+| 列表为空 | 8 |
+| 首页为空 | 6 |
+| 仅磁力 | 1 |
+
+全部 46 个站点均能被真实加载并返回可复现状态，无「无法加载 / 运行时缺失」类失败；其余空项多为站点端接口变化或风控所致，可继续逐站适配。
+
+## 运行与构建
+
+### 直接运行
+
+使用构建产物（如 `release/` 下的便携版或安装包）启动即可，首次访问 Guard 站点时自动准备运行时组件。
+
+### 从源码构建
+
+环境要求：
+
+1. Rust stable 工具链
+2. Visual Studio Build Tools（C++ 桌面开发工作负载）与 Windows SDK
+3. Node.js 22 与 pnpm
+4. WebView2 Runtime
+
+```bash
+pnpm install
+pnpm tauri dev      # 开发模式
+pnpm tauri build    # 构建 release 与 NSIS 安装包
+```
+
+Guard Runtime 的内嵌包已提交在 `src-tauri/resources/guard-runtime.zip`；如需重建运行时组件，可运行 `guard-runtime/tools/build_runtime.py`（依赖本机 JDK 与 `guard-runtime/lib/` 下的库）。
+
+## 项目结构
+
+```
+src/                     React + TypeScript 前端（页面、组件、样式、状态）
+src-tauri/               Tauri 2 / Rust 后端
+  src/adapters.rs        TVBox 配置解析与站点分类
+  src/spider.rs          Guard Runtime 生命周期、内嵌包解压、本地 JSON-RPC、结果归一化
+  src/jsruntime.rs       drpy JS Spider 运行时
+  src/media.rs / proxy.rs 本地媒体代理与地址改写
+  src/commands.rs / db.rs / net.rs / core.rs
+  resources/guard-runtime.zip  内嵌运行时组件
+guard-runtime/           GuardHost 源码、Android/CatVod shim、unidbg 桥、构建脚本
+js-runtime/              JS Spider 运行时（drpy2 打包与宿主脚本）
+spikes/                  技术验证原型（unidbg 解密、JVM 运行等）
+tests/                   端到端兼容测试脚本与结果
+```
 
 ## 合规边界
 
 SleeTV 是**空壳客户端**，不内置影视资源或默认配置源，不提供、不代找、不推荐资源地址。用户需自行准备合法授权的配置源。
 
-项目不复制第三方源码或商标，不绕过 DRM 或付费墙。Android/JS Spider 仅按用户自行导入的配置运行第三方插件，运行在独立宿主进程（模拟器/Node 子进程）中并与主程序隔离；用户应自行确认所使用插件与数据源的合法性。
-
-## 文档
-
-| 文档 | 内容 |
-|---|---|
-| [饭太硬全量点播源兼容报告](docs/spider-compatibility-report.md) | Android Spider Runtime 实现、全量 49 站点兼容表、打包与使用说明 |
-| [完整交付与实施计划](docs/08-完整交付与实施计划.md) | 总体范围、架构、环境与实施里程碑 |
-| [项目档案](docs/00-项目档案.md) | 技术决策、风险与待确认事项 |
-| [需求与平台选型](docs/01-需求与平台选型.md) | 需求池与兼容边界 |
-| [产品定义与 PRD](docs/02-产品定义与PRD.md) | 功能、交互、视觉与验收标准 |
-| [技术研发方案](docs/03-技术研发方案.md) | 模块、IPC、数据模型、播放与安全设计 |
-| [测试保障方案](docs/04-测试保障方案.md) | 154 条计划用例与质量门禁 |
-| [上线发布方案](docs/05-上线发布方案.md) | 安装包、签名、分发与回滚 |
-| [运维保障方案](docs/06-运维保障方案.md) | 诊断、备份、崩溃恢复与应急 |
-| [增长运营与迭代方案](docs/07-增长运营与迭代方案.md) | 冷启动、反馈与后续版本优先级 |
-
-## 开发前置条件
-
-1. 安装 Rust stable 工具链。
-2. 安装 Visual Studio Build Tools 的 C++ 桌面开发工作负载与 Windows SDK。
-3. 安装 Node.js 22 与 pnpm。
-4. 确认 WebView2 Runtime 可用。
-5. 准备自建 mock 配置与自生成 HLS/MP4 合法测试样本。
-
-实现开始前需优先完成两项前置打样：**本地代理 + HLS 播放**、**设计 Token + 首页/播放页样张**。
+项目不复制第三方源码或商标，不绕过 DRM 或付费墙。Guard / JS Spider 仅按用户自行导入的配置运行第三方插件，运行在独立侧车进程中并与主程序隔离；用户应自行确认所使用插件与数据源的合法性。
 
 ## 许可证
 
-尚未选择开源许可证。在项目代码与许可证确定前，请勿假定本仓库允许无条件复用。
+尚未选择开源许可证。在许可证确定前，请勿假定本仓库允许无条件复用。

@@ -7,6 +7,10 @@ node_modules/
 /dist/
 /src-tauri/dist/
 *.local
+*.tsbuildinfo
+
+# Machine-local Cargo mirror configuration
+/.cargo/config.toml
 
 # Environment and secrets
 .env

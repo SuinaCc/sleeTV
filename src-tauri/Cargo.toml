@@ -1,0 +1,42 @@
+[package]
+name = "sleetv"
+version = "1.0.0"
+description = "SleeTV Windows cinema client"
+authors = ["SleeTV"]
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "sleetv_lib"
+# Desktop-only build: an rlib is all the binary needs. The mobile-oriented
+# staticlib/cdylib targets were dropped because they add extra full link steps.
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "net", "fs", "io-util", "macros"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+futures-util = "0.3"
+base64 = "0.22"
+
+# Faster packaging: parallel codegen without LTO (the old fat-LTO / single
+# codegen-unit settings took ~4.5 min for a clean release build).
+[profile.release]
+codegen-units = 16
+lto = false
+opt-level = "s"
+panic = "abort"
+strip = true
+
+# Skip DWARF generation in dev builds so `pnpm tauri dev` / debug builds compile faster.
+[profile.dev]
+debug = 0

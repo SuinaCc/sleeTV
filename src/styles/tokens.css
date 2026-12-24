@@ -1,0 +1,338 @@
+/* ==========================================================================
+   SleeTV design tokens — the ONLY file allowed to contain color literals.
+   L1 primitives → L2 semantic → L3 radius / spacing / type / motion.
+   Theme switching only remaps the semantic layer via html[data-theme].
+   ========================================================================== */
+
+:root {
+  /* L1 primitives (PRD 2.2 baseline + cinematic extras) */
+  --p-dark-canvas: #14161a;
+  --p-dark-surface: #1c1f24;
+  --p-dark-elevated: #262a31;
+  --p-dark-text: #f2f4f8;
+  --p-dark-text-secondary: #a6adb8;
+  --p-light-canvas: #f7f8fa;
+  --p-light-surface: #ffffff;
+  --p-light-elevated: #eceff4;
+  --p-light-text: #1a1d22;
+  --p-light-text-secondary: #5c6470;
+  --p-accent: #5b9cf6;
+  --p-accent-bright: #82b6ff;
+  --p-success: #4caf7d;
+  --p-warning: #e0a84c;
+  --p-danger: #e26868;
+  --p-black: #000000;
+  --p-white: #ffffff;
+  --p-ink: #0b1220;
+  --p-deep-ink: #0a0b0e;
+  --p-deep-glass: #121419;
+
+  /* Fallback poster gradient tints (deep) */
+  --p-tint-1: #2b3a55;
+  --p-tint-2: #3a2b4f;
+  --p-tint-3: #234047;
+  --p-tint-4: #4d3830;
+  --p-tint-5: #2d3352;
+  --p-tint-6: #4a2c3b;
+  --p-tint-7: #294536;
+  --p-tint-8: #474226;
+
+  /* Light fallback tints */
+  --p-tint-l1: #c7d6ee;
+  --p-tint-l2: #d6cdee;
+  --p-tint-l3: #c4e0e2;
+  --p-tint-l4: #ecdbc9;
+  --p-tint-l5: #cdd4ef;
+  --p-tint-l6: #efd2dd;
+  --p-tint-l7: #cfe5d4;
+  --p-tint-l8: #e9e1bf;
+
+  /* L3: radii */
+  --radius-card: 14px;
+  --radius-poster: 10px;
+  --radius-control: 8px;
+  --radius-dialog: 16px;
+  --radius-pill: 999px;
+  --radius-xl: 22px;
+
+  /* L3: spacing (4pt grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* L3: layout */
+  --nav-width: 228px;
+  --titlebar-height: 46px;
+  --topbar-height: 56px;
+  --content-padding-x: 32px;
+  --grid-gap: 20px;
+
+  /* L3: type */
+  --font-sans: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --text-caption: 12px;
+  --text-body: 14px;
+  --text-module: 16px;
+  --text-title: 20px;
+  --text-hero: 24px;
+  --text-display: 34px;
+  --text-mega: 46px;
+
+  /* L3: motion */
+  --motion-scale: 1;
+  --dur-micro: calc(140ms * var(--motion-scale));
+  --dur-fast: calc(120ms * var(--motion-scale));
+  --dur-page: calc(200ms * var(--motion-scale));
+  --dur-slow: calc(320ms * var(--motion-scale));
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  color-scheme: dark;
+}
+
+/* --------------------------------------------------------------------------
+   Deep theme (default)
+   -------------------------------------------------------------------------- */
+html,
+html[data-theme="deep"] {
+  color-scheme: dark;
+
+  --bg-canvas: var(--p-dark-canvas);
+  --bg-canvas-glow: radial-gradient(1100px 520px at 72% -12%, rgba(91, 156, 246, 0.12), transparent 62%),
+    radial-gradient(900px 520px at 8% 108%, rgba(60, 76, 120, 0.16), transparent 60%);
+  --bg-surface: var(--p-dark-surface);
+  --bg-surface-solid: var(--p-dark-surface);
+  --bg-elevated: var(--p-dark-elevated);
+  --bg-card: rgba(255, 255, 255, 0.055);
+  --bg-card-hover: rgba(255, 255, 255, 0.1);
+  --bg-chip: rgba(255, 255, 255, 0.08);
+  --bg-chip-active: rgba(255, 255, 255, 0.94);
+  --bg-input: rgba(255, 255, 255, 0.07);
+  --bg-input-focus: rgba(255, 255, 255, 0.12);
+  --bg-scrim: rgba(0, 0, 0, 0.56);
+  --bg-scrim-strong: rgba(0, 0, 0, 0.8);
+  --bg-popover: rgba(24, 27, 33, 0.96);
+  --bg-hover: rgba(255, 255, 255, 0.08);
+  --bg-pressed: rgba(255, 255, 255, 0.14);
+
+  --glass-bg: rgba(16, 18, 23, 0.62);
+  --glass-bg-strong: rgba(16, 18, 23, 0.82);
+  --glass-bg-panel: rgba(22, 25, 31, 0.72);
+  --glass-blur: blur(28px) saturate(170%);
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --glass-highlight: rgba(255, 255, 255, 0.14);
+
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-highlight: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.3);
+  --border-focus: rgba(255, 255, 255, 0.94);
+  --divider: rgba(255, 255, 255, 0.07);
+
+  --text-primary: var(--p-dark-text);
+  --text-secondary: var(--p-dark-text-secondary);
+  --text-tertiary: rgba(166, 173, 184, 0.64);
+  --text-inverse: var(--p-ink);
+  --text-on-media: var(--p-white);
+
+  --accent: var(--p-accent);
+  --accent-bright: var(--p-accent-bright);
+  --accent-soft: rgba(91, 156, 246, 0.18);
+  --accent-contrast: var(--p-ink);
+  --focus-ring: var(--p-white);
+  --focus-ring-soft: rgba(255, 255, 255, 0.35);
+
+  --success: var(--p-success);
+  --success-soft: rgba(76, 175, 125, 0.16);
+  --warning: var(--p-warning);
+  --warning-soft: rgba(224, 168, 76, 0.16);
+  --danger: var(--p-danger);
+  --danger-soft: rgba(226, 104, 104, 0.16);
+
+  --progress-track: rgba(255, 255, 255, 0.24);
+  --progress-buffered: rgba(255, 255, 255, 0.4);
+  --progress-fill: var(--p-white);
+  --knob: var(--p-white);
+  --sheen: rgba(255, 255, 255, 0.24);
+  --sheen-soft: rgba(255, 255, 255, 0.08);
+
+  --tint-1: var(--p-tint-1);
+  --tint-2: var(--p-tint-2);
+  --tint-3: var(--p-tint-3);
+  --tint-4: var(--p-tint-4);
+  --tint-5: var(--p-tint-5);
+  --tint-6: var(--p-tint-6);
+  --tint-7: var(--p-tint-7);
+  --tint-8: var(--p-tint-8);
+  --tint-ink: rgba(255, 255, 255, 0.88);
+  --skeleton-base: rgba(255, 255, 255, 0.06);
+  --skeleton-shine: rgba(255, 255, 255, 0.13);
+
+  --hero-scrim: linear-gradient(90deg, rgba(10, 11, 14, 0.94) 0%, rgba(10, 11, 14, 0.74) 32%, rgba(10, 11, 14, 0.18) 66%, rgba(10, 11, 14, 0.4) 100%),
+    linear-gradient(180deg, rgba(10, 11, 14, 0.35) 0%, transparent 26%, rgba(20, 22, 26, 0.72) 82%, var(--bg-canvas) 100%);
+  --hero-scrim-compact: linear-gradient(90deg, rgba(10, 11, 14, 0.94) 0%, rgba(10, 11, 14, 0.72) 46%, rgba(10, 11, 14, 0.35) 100%);
+  --hero-vignette: linear-gradient(180deg, transparent 55%, var(--bg-canvas) 100%);
+
+  --page-fade-top: linear-gradient(180deg, var(--bg-canvas) 0%, transparent 100%);
+  --shelf-fade-right: linear-gradient(90deg, transparent 0%, var(--bg-canvas) 100%);
+  --shelf-fade-left: linear-gradient(270deg, transparent 0%, var(--bg-canvas) 100%);
+  --media-fade-bottom: linear-gradient(180deg, transparent 40%, rgba(0, 0, 0, 0.86) 100%);
+  --player-top-scrim: linear-gradient(180deg, rgba(0, 0, 0, 0.72) 0%, transparent 100%);
+  --player-bottom-scrim: linear-gradient(0deg, rgba(0, 0, 0, 0.86) 0%, rgba(0, 0, 0, 0.3) 46%, transparent 100%);
+  --player-center-scrim: radial-gradient(closest-side, rgba(0, 0, 0, 0.42), transparent);
+  --detail-ambient: linear-gradient(180deg, rgba(10, 11, 14, 0.55) 0%, rgba(20, 22, 26, 0.86) 58%, var(--bg-canvas) 100%);
+  --detail-ambient-side: linear-gradient(90deg, var(--bg-canvas) 0%, rgba(20, 22, 26, 0.86) 40%, rgba(20, 22, 26, 0.6) 100%);
+  --modal-backdrop: rgba(0, 0, 0, 0.62);
+  --toast-bg: rgba(26, 29, 36, 0.96);
+
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.28);
+  --shadow-hover: 0 18px 46px rgba(0, 0, 0, 0.46);
+  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.56);
+  --shadow-focus: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 22px 54px rgba(0, 0, 0, 0.55);
+  --shadow-text: 0 2px 18px rgba(0, 0, 0, 0.62);
+  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  --scrollbar-thumb: rgba(255, 255, 255, 0.18);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
+}
+
+/* --------------------------------------------------------------------------
+   Light theme
+   -------------------------------------------------------------------------- */
+html[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-canvas: var(--p-light-canvas);
+  --bg-canvas-glow: radial-gradient(1100px 520px at 72% -12%, rgba(91, 156, 246, 0.14), transparent 62%),
+    radial-gradient(900px 520px at 8% 108%, rgba(91, 156, 246, 0.08), transparent 60%);
+  --bg-surface: var(--p-light-surface);
+  --bg-surface-solid: var(--p-light-surface);
+  --bg-elevated: var(--p-light-elevated);
+  --bg-card: rgba(26, 29, 34, 0.045);
+  --bg-card-hover: rgba(26, 29, 34, 0.085);
+  --bg-chip: rgba(26, 29, 34, 0.07);
+  --bg-chip-active: rgba(26, 29, 34, 0.92);
+  --bg-input: rgba(26, 29, 34, 0.06);
+  --bg-input-focus: rgba(26, 29, 34, 0.1);
+  --bg-scrim: rgba(20, 22, 28, 0.42);
+  --bg-scrim-strong: rgba(20, 22, 28, 0.62);
+  --bg-popover: rgba(255, 255, 255, 0.98);
+  --bg-hover: rgba(26, 29, 34, 0.06);
+  --bg-pressed: rgba(26, 29, 34, 0.12);
+
+  --glass-bg: rgba(255, 255, 255, 0.66);
+  --glass-bg-strong: rgba(255, 255, 255, 0.86);
+  --glass-bg-panel: rgba(255, 255, 255, 0.8);
+  --glass-blur: blur(28px) saturate(170%);
+  --glass-border: rgba(26, 29, 34, 0.08);
+  --glass-highlight: rgba(255, 255, 255, 0.7);
+
+  --border-subtle: rgba(26, 29, 34, 0.1);
+  --border-highlight: rgba(26, 29, 34, 0.18);
+  --border-strong: rgba(26, 29, 34, 0.32);
+  --border-focus: rgba(26, 29, 34, 0.88);
+  --divider: rgba(26, 29, 34, 0.08);
+
+  --text-primary: var(--p-light-text);
+  --text-secondary: var(--p-light-text-secondary);
+  --text-tertiary: rgba(92, 100, 112, 0.74);
+  --text-inverse: var(--p-white);
+  --text-on-media: var(--p-white);
+
+  --accent: var(--p-accent);
+  --accent-bright: #3d7fd9;
+  --accent-soft: rgba(91, 156, 246, 0.16);
+  --accent-contrast: var(--p-white);
+  --focus-ring: var(--p-light-text);
+  --focus-ring-soft: rgba(26, 29, 34, 0.28);
+
+  --success: #2f8f60;
+  --success-soft: rgba(76, 175, 125, 0.16);
+  --warning: #a8761f;
+  --warning-soft: rgba(224, 168, 76, 0.2);
+  --danger: #c94a4a;
+  --danger-soft: rgba(226, 104, 104, 0.16);
+
+  --progress-track: rgba(26, 29, 34, 0.2);
+  --progress-buffered: rgba(26, 29, 34, 0.34);
+  --progress-fill: var(--p-light-text);
+  --knob: var(--p-light-text);
+  --sheen: rgba(255, 255, 255, 0.55);
+  --sheen-soft: rgba(255, 255, 255, 0.2);
+
+  --tint-1: var(--p-tint-l1);
+  --tint-2: var(--p-tint-l2);
+  --tint-3: var(--p-tint-l3);
+  --tint-4: var(--p-tint-l4);
+  --tint-5: var(--p-tint-l5);
+  --tint-6: var(--p-tint-l6);
+  --tint-7: var(--p-tint-l7);
+  --tint-8: var(--p-tint-l8);
+  --tint-ink: rgba(26, 29, 34, 0.82);
+  --skeleton-base: rgba(26, 29, 34, 0.06);
+  --skeleton-shine: rgba(26, 29, 34, 0.12);
+
+  --hero-scrim: linear-gradient(90deg, rgba(247, 248, 250, 0.96) 0%, rgba(247, 248, 250, 0.8) 34%, rgba(247, 248, 250, 0.16) 68%, rgba(247, 248, 250, 0.42) 100%),
+    linear-gradient(180deg, rgba(247, 248, 250, 0.3) 0%, transparent 26%, rgba(247, 248, 250, 0.8) 84%, var(--bg-canvas) 100%);
+  --hero-scrim-compact: linear-gradient(90deg, rgba(247, 248, 250, 0.96) 0%, rgba(247, 248, 250, 0.8) 46%, rgba(247, 248, 250, 0.4) 100%);
+  --hero-vignette: linear-gradient(180deg, transparent 55%, var(--bg-canvas) 100%);
+
+  --page-fade-top: linear-gradient(180deg, var(--bg-canvas) 0%, transparent 100%);
+  --shelf-fade-right: linear-gradient(90deg, transparent 0%, var(--bg-canvas) 100%);
+  --shelf-fade-left: linear-gradient(270deg, transparent 0%, var(--bg-canvas) 100%);
+  --media-fade-bottom: linear-gradient(180deg, transparent 40%, rgba(0, 0, 0, 0.82) 100%);
+  --player-top-scrim: linear-gradient(180deg, rgba(0, 0, 0, 0.72) 0%, transparent 100%);
+  --player-bottom-scrim: linear-gradient(0deg, rgba(0, 0, 0, 0.86) 0%, rgba(0, 0, 0, 0.3) 46%, transparent 100%);
+  --player-center-scrim: radial-gradient(closest-side, rgba(0, 0, 0, 0.42), transparent);
+  --detail-ambient: linear-gradient(180deg, rgba(247, 248, 250, 0.5) 0%, rgba(247, 248, 250, 0.86) 56%, var(--bg-canvas) 100%);
+  --detail-ambient-side: linear-gradient(90deg, var(--bg-canvas) 0%, rgba(247, 248, 250, 0.88) 42%, rgba(247, 248, 250, 0.62) 100%);
+  --modal-backdrop: rgba(20, 22, 28, 0.4);
+  --toast-bg: rgba(255, 255, 255, 0.98);
+
+  --shadow-card: 0 8px 22px rgba(26, 29, 34, 0.12);
+  --shadow-hover: 0 18px 42px rgba(26, 29, 34, 0.2);
+  --shadow-dialog: 0 24px 64px rgba(26, 29, 34, 0.24);
+  --shadow-focus: 0 0 0 3px rgba(26, 29, 34, 0.9), 0 22px 48px rgba(26, 29, 34, 0.24);
+  --shadow-text: 0 2px 14px rgba(0, 0, 0, 0.35);
+  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.6);
+
+  --scrollbar-thumb: rgba(26, 29, 34, 0.22);
+  --scrollbar-thumb-hover: rgba(26, 29, 34, 0.36);
+}
+
+/* --------------------------------------------------------------------------
+   Motion preference: reduce-motion (setting or OS) → all durations 0ms
+   -------------------------------------------------------------------------- */
+html[data-reduce-motion="true"] {
+  --motion-scale: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    --motion-scale: 0;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Performance mode: disable backdrop blur, use opaque surfaces
+   -------------------------------------------------------------------------- */
+html[data-perf="true"] {
+  --glass-blur: none;
+  --glass-bg: var(--bg-surface-solid);
+  --glass-bg-strong: var(--bg-surface-solid);
+  --glass-bg-panel: var(--bg-surface-solid);
+}
+
+/* Translucency fallback: opaque surfaces when system requests high contrast */
+@media (prefers-contrast: more), (forced-colors: active) {
+  html {
+    --glass-blur: none;
+    --glass-bg: var(--bg-surface-solid);
+    --glass-bg-strong: var(--bg-surface-solid);
+    --glass-bg-panel: var(--bg-surface-solid);
+  }
+}

@@ -11,6 +11,9 @@ pub struct ParsedSite {
     pub name: String,
     pub api_url: String,
     pub api_type: i64,
+    pub ext: String,
+    pub jar: String,
+    pub spider: String,
     pub searchable: bool,
     pub filterable: bool,
     pub headers_json: String,
@@ -238,6 +241,16 @@ fn extract_headers(site: &Value) -> String {
     }
 }
 
+/// TVBox `ext` may be a string, object, array or scalar. Spiders expect the string
+/// form (objects/arrays as JSON), mirroring what TVBox passes to `Spider.init(ctx, ext)`.
+pub fn ext_to_string(v: Option<&Value>) -> String {
+    match v {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        Some(other) => serde_json::to_string(other).unwrap_or_default(),
+    }
+}
+
 pub fn parse_config(value: Value) -> ParsedConfig {
     let mut out = ParsedConfig { raw: value.clone(), ..Default::default() };
 
@@ -261,7 +274,7 @@ pub fn parse_config(value: Value) -> ParsedConfig {
         let name_raw = value_field_str(site, &["name", "title"]);
         let key_raw = value_field_str(site, &["key", "id"]);
         let api = value_field_str(site, &["api"]);
-        let ext = value_field_str(site, &["ext"]);
+        let ext = ext_to_string(site.get("ext"));
         let jar = value_field_str(site, &["jar"]);
         let spider = value_field_str(site, &["spider"]);
         let type_num = site.get("type").and_then(json_i64).unwrap_or(3);
@@ -294,16 +307,28 @@ pub fn parse_config(value: Value) -> ParsedConfig {
         // TVBox / 影视仓 disguise JS/Python/JAR spiders as an `api` URL ending in
         // `.js` (e.g. drpy2.min.js); those are C-class plugins, never loaded here.
         let api_path = api.split(['?', '#']).next().unwrap_or("").trim().to_ascii_lowercase();
-        let api_is_plugin = api_path.ends_with(".js") || api_path.ends_with(".py") || api_path.ends_with(".jar");
+        let _api_is_plugin = api_path.ends_with(".js") || api_path.ends_with(".py") || api_path.ends_with(".jar");
 
-        if api_is_plugin || jar.to_ascii_lowercase().ends_with(".jar") || jar.to_ascii_lowercase().ends_with(".py") || jar.to_ascii_lowercase().ends_with(".js") {
+        let is_js_spider = api_is_http && api_path.ends_with(".js");
+        let is_py_or_jar = api_path.ends_with(".py")
+            || api_path.ends_with(".jar")
+            || jar.to_ascii_lowercase().ends_with(".jar")
+            || jar.to_ascii_lowercase().ends_with(".py")
+            || jar.to_ascii_lowercase().ends_with(".js");
+        if api_is_spider || is_js_spider || !spider.is_empty() || !jar.is_empty() || (api.is_empty() && type_num != 1 && type_num != 3) {
+            // CatVod Java Spider (csp_*/spider_*) and drpy JS spiders are executed by the
+            // bundled runtimes (Android Spider Runtime / Node JS runtime). Availability is
+            // verified at probe/request time, so the site stays enabled here.
+            android_only = false;
+            available = true;
+            reason = None;
+            if is_js_spider {
+                android_only = false;
+            }
+        } else if is_py_or_jar {
             android_only = true;
             available = false;
-            reason = Some("依赖 JAR/Python/JS 插件（C 类扩展，不加载、不执行）".into());
-        } else if api_is_spider || !spider.is_empty() || (api.is_empty() && type_num != 1 && type_num != 3) {
-            android_only = true;
-            available = false;
-            reason = Some("依赖 Android Spider 扩展，不可用（已安全忽略）".into());
+            reason = Some("依赖 Python/JAR 插件（暂不支持）".into());
         } else if !api_is_http {
             available = false;
             reason = Some("API 地址不是有效的 HTTP(S) 地址".into());
@@ -331,6 +356,9 @@ pub fn parse_config(value: Value) -> ParsedConfig {
             name,
             api_url: api,
             api_type: type_num,
+            ext,
+            jar,
+            spider,
             searchable,
             filterable,
             headers_json: extract_headers(site),
@@ -385,8 +413,10 @@ fn map_item(raw: &Value, site: &SiteCtx) -> Option<MediaItem> {
         let t = value_field_str(raw, &["vod_name", "vod_title", "title", "vod_en"]);
         if t.is_empty() { "未命名".to_string() } else { t }
     };
-    let cover_raw = value_field_str(raw, &["vod_pic", "vod_pic_thumb", "cover", "pic"]);
-    let backdrop_raw = value_field_str(raw, &["vod_pic_slide", "vod_pic_thumb", "vod_pic"]);
+    let cover_raw = clean_pic_url(&value_field_str(raw, &["vod_pic", "vod_pic_thumb", "cover", "pic"]));
+    let backdrop_raw = clean_pic_url(&value_field_str(raw, &["vod_pic_slide", "vod_pic_thumb", "vod_pic"]));
+    let tag = value_field_str(raw, &["vod_tag"]).to_ascii_lowercase();
+    let is_folder = tag == "folder" || tag == "cover";
     let cover_url = if cover_raw.starts_with("http") { cover_raw.clone() } else { resolve_url(&site.api_url, &cover_raw) };
     let backdrop_url = if backdrop_raw.starts_with("http") { backdrop_raw } else { resolve_url(&site.api_url, &backdrop_raw) };
     let description = html_to_text(&value_field_str(raw, &["vod_content", "vod_blurb", "description", "vod_des"]));
@@ -410,7 +440,24 @@ fn map_item(raw: &Value, site: &SiteCtx) -> Option<MediaItem> {
         director: value_field_str(raw, &["vod_director", "director"]),
         description,
         alt_sources: Vec::new(),
+        is_folder,
     })
+}
+
+/// TVBox image URLs may carry header hints after the URL:
+/// `http://x/a.jpg@Referer=https://...@User-Agent=...` or `@Headers=<urlencoded json>`.
+/// Strip those hints so image loaders receive a plain URL.
+pub fn clean_pic_url(raw: &str) -> String {
+    let u = raw.trim();
+    if u.is_empty() {
+        return String::new();
+    }
+    for marker in ["@Referer=", "@User-Agent=", "@Cookie=", "@Headers="] {
+        if let Some(pos) = u.find(marker) {
+            return u[..pos].trim().to_string();
+        }
+    }
+    u.to_string()
 }
 
 #[derive(Debug, Clone, Default)]
@@ -423,6 +470,28 @@ pub struct SiteCtx {
     pub source_name: String,
     pub headers_json: String,
     pub tls_risk_acknowledged: bool,
+    pub api_type: i64,
+    /// Per-site `ext` (string form; objects/arrays are serialized as compact JSON).
+    pub ext: String,
+    /// Per-site `jar` declaration (TVBox jar;md5;hash form).
+    pub jar: String,
+    /// Per-site `spider` declaration.
+    pub spider: String,
+    /// Top-level `spider` declaration of the config source.
+    pub source_spider: String,
+}
+
+impl SiteCtx {
+    /// The plugin declaration that applies to this site: site spider > site jar > config spider.
+    pub fn plugin_spec(&self) -> String {
+        if !self.spider.trim().is_empty() {
+            self.spider.trim().to_string()
+        } else if !self.jar.trim().is_empty() {
+            self.jar.trim().to_string()
+        } else {
+            self.source_spider.trim().to_string()
+        }
+    }
 }
 
 fn check_maccms_code(data: &Value) -> AppResult<()> {
@@ -742,8 +811,11 @@ mod tests {
         let v = parse_json_with_location(&text).unwrap();
         let parsed = parse_config(v);
         assert_eq!(parsed.sites.len(), 1);
-        assert!(!parsed.sites[0].available);
-        assert!(parsed.sites[0].android_only_fields_ignored);
+        // CatVod Spider sites are runtime-dependent: the config itself is valid and the
+        // site stays enabled; availability is verified by the runtime probe.
+        assert!(parsed.sites[0].available);
+        assert!(!parsed.sites[0].android_only_fields_ignored);
+        assert!(parsed.sites[0].unavailable_reason.is_none());
         assert_eq!(parsed.lives.len(), 1);
         assert_eq!(parsed.lives[0].url, "https://example.com/live.txt");
     }
@@ -755,7 +827,7 @@ mod tests {
     }
 
     #[test]
-    fn classifies_js_plugin_api_as_unavailable() {
+    fn classifies_runtime_sites_as_runtime_dependent() {
         let v = json!({
             "sites": [
                 {"key": "js", "name": "JS", "type": 3, "api": "https://ghproxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/drpy2.min.js"},
@@ -765,11 +837,13 @@ mod tests {
         });
         let parsed = parse_config(v);
         assert_eq!(parsed.sites.len(), 3);
-        assert!(!parsed.sites[0].available);
-        assert!(parsed.sites[0].android_only_fields_ignored);
-        assert!(parsed.sites[0].unavailable_reason.as_deref().unwrap().contains("插件"));
-        assert!(!parsed.sites[1].available);
-        assert!(parsed.sites[1].unavailable_reason.as_deref().unwrap().contains("Spider"));
+        // JS spider and csp_* Guard spider are both handled by bundled runtimes now;
+        // availability is checked by the runtime probe rather than at parse time.
+        for s in [&parsed.sites[0], &parsed.sites[1]] {
+            assert!(s.available);
+            assert!(!s.android_only_fields_ignored);
+            assert!(s.unavailable_reason.is_none());
+        }
         assert!(parsed.sites[2].available);
     }
 }

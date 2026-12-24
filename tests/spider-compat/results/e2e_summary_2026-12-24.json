@@ -1,0 +1,5263 @@
+{
+ "records": [
+  {
+   "id": 1,
+   "key": "____",
+   "name": "片单┃ <Fix瓜子>",
+   "api": "csp_DouDouGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 7,
+    "latency_ms": 847,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 7,
+    "first": [
+     "hot_gaia=热播电影",
+     "tv_hot=热播剧集",
+     "show_hot=热播综艺",
+     "movie=电影筛选",
+     "tv=电视筛选",
+     "rank_list_movie=电影榜单",
+     "rank_list_tv=电视剧榜单"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=hot_gaia/热播电影",
+     "ok": true,
+     "count": 20,
+     "folders": 0,
+     "first_title": "以他人之名"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "以他人之名",
+    "site_id": 11,
+    "key": "176264",
+    "line_count": 1,
+    "lines": [
+     "专线"
+    ],
+    "episode_counts": [
+     1
+    ]
+   },
+   "play": {
+    "ok": false,
+    "code": 3001,
+    "message": "Spider 返回了空结果",
+    "meta": null
+   },
+   "search": null,
+   "verdict": "player_empty",
+   "note": "playerContent 返回空串"
+  },
+  {
+   "id": 2,
+   "key": "MDrive",
+   "name": "🗂我的云盘┃配置",
+   "api": "csp_MyDriveGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 1,
+    "latency_ms": 3,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 1,
+    "first": [
+     "peizhi=云盘配置"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=peizhi/云盘配置",
+     "ok": true,
+     "count": 7,
+     "folders": 0,
+     "first_title": "登入自己网盘"
+    }
+   ],
+   "detail": {
+    "ok": false,
+    "code": 2006,
+    "message": "Spider 执行失败[runtime_error]：Expected BEGIN_OBJECT but was STRING at line 1 column 1 path $"
+   },
+   "play": {
+    "ok": false,
+    "code": 2006,
+    "message": "Spider 执行失败[runtime_error]：Expected BEGIN_OBJECT but was STRING at line 1 column 1 path $",
+    "meta": {
+     "chain": "com.google.gson.JsonSyntaxException: java.lang.IllegalStateException: Expected BEGIN_OBJECT but was STRING at line 1 column 1 path $ <- java.lang.IllegalStateException: Expected BEGIN_OBJECT but was STRING at line 1 column 1 path $",
+     "error_type": "java.lang.IllegalStateException",
+     "runtime_kind": "runtime_error"
+    }
+   },
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 415,
+    "message": "Spider 返回了空结果"
+   },
+   "verdict": "config_card",
+   "note": "配置/登录卡片站点（详情返回非标准 JSON）"
+  },
+  {
+   "id": 3,
+   "key": "__",
+   "name": "👽玩偶哥哥┃4K弹幕",
+   "api": "csp_WoGGGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 8,
+    "latency_ms": 391,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 8,
+    "first": [
+     "1=电影",
+     "2=剧集",
+     "44=臻彩",
+     "6=短漫剧",
+     "3=动漫",
+     "4=综艺",
+     "46=纪录片",
+     "5=音乐"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1/电影",
+     "ok": true,
+     "count": 70,
+     "folders": 0,
+     "first_title": "原始黑暗"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "原始黑暗",
+    "site_id": 3,
+    "key": "138126",
+    "line_count": 2,
+    "lines": [
+     "夸父原",
+     "夸父智"
+    ],
+    "episode_counts": [
+     1,
+     1
+    ]
+   },
+   "play": {
+    "ok": false,
+    "code": 3002,
+    "message": "Spider 未返回播放地址：未扫码登录无法观看",
+    "meta": null
+   },
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 1794,
+    "message": "Spider 返回了空结果"
+   },
+   "verdict": "need_login",
+   "note": "站点需要扫码登录/授权后才能取流"
+  },
+  {
+   "id": 4,
+   "key": "alllive",
+   "name": "🎮一直播┃直播",
+   "api": "csp_AllliveGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 4,
+    "latency_ms": 100,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 4,
+    "first": [
+     "huya=虎牙",
+     "douyu=斗鱼",
+     "bilibili=哔哩",
+     "sou=🔍搜索"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=huya/虎牙",
+     "ok": true,
+     "count": 108,
+     "folders": 108,
+     "first_title": "英雄联盟"
+    },
+    {
+     "cat": "folder=huya_1 L1",
+     "ok": true,
+     "count": 120,
+     "folders": 0,
+     "first_title": "大战开始咯"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "大战开始咯",
+    "site_id": 4,
+    "key": "333003",
+    "line_count": 5,
+    "lines": [
+     "蓝光20M",
+     "蓝光8M",
+     "蓝光4M",
+     "超清"
+    ],
+    "episode_counts": [
+     3,
+     3,
+     3,
+     3
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://al.flv.huya.com/src/2367547387-2367547387-10168538598895255552-4735218230-10057-A-0-1-imgplus.flv?rati…",
+    "kind": "unsupported",
+    "line": "蓝光20M",
+    "episode": "线路3",
+    "line_count": 5,
+    "episode_count": 3,
+    "play_site_id": 4,
+    "has_proxy": false,
+    "proxy_http": null,
+    "proxy_content_type": null,
+    "proxy_body_bytes": null,
+    "proxy_body_preview": ""
+   },
+   "search": null,
+   "verdict": "playable_external_flv",
+   "note": "解析到真实 FLV 直播流；内置播放器不支持 FLV（可外部播放器/换线路）"
+  },
+  {
+   "id": 5,
+   "key": "MTV1",
+   "name": "🎙️易听┃音乐",
+   "api": "csp_MusicGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 8,
+    "latency_ms": 312,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 8,
+    "first": [
+     "/list/new=New新歌榜",
+     "/list/top=TOP榜单",
+     "/singerlist/huayu/girl/index=原创歌手",
+     "/playlists/index=音乐歌单",
+     "/radiolists/qinggan=主播电台",
+     "/albumlist/index=新碟上架",
+     "/mvlist/index/index/new=高清MV",
+     "sou=🔍搜索"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=/list/new/New新歌榜",
+     "ok": true,
+     "count": 30,
+     "folders": 0,
+     "first_title": "音乐飙升榜"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "音乐飙升榜最好听的歌",
+    "site_id": 5,
+    "key": "/list/rise.html",
+    "line_count": 1,
+    "lines": [
+     "易听"
+    ],
+    "episode_counts": [
+     79
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "http://m701.music.126.net/20261224223148/873d12d70efc66c8b8481e3f814f8105/jdyyaac/obj/w5rDlsOJwrLDjj7CmsOj/283…",
+    "kind": "mp4",
+    "line": "易听",
+    "episode": "陈奕迅 - 葡萄成熟时",
+    "line_count": 1,
+    "episode_count": 79,
+    "play_site_id": 5,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: audio/mpeg",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000\u001cftypM4A \u0000\u0000\u0002\u0000M4A isomiso2\u0000\u0000��moov\u0000\u0000\u0000…"
+   },
+   "search": null,
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 6,
+   "key": "___2",
+   "name": "♻️爱刷┃短视",
+   "api": "csp_SsspGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 1,
+    "latency_ms": 4,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 1,
+    "first": [
+     "videos=爱刷"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=videos/爱刷",
+     "ok": true,
+     "count": 21,
+     "folders": 0,
+     "first_title": "其他随机"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "https://av.npcq.cn/api.…",
+    "site_id": 6,
+    "key": "https://av.npcq.cn/api.php?action=ne…",
+    "line_count": 1,
+    "lines": [
+     "刷刷刷"
+    ],
+    "episode_counts": [
+     100
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://alimov2.a.kwimgs.com/upic/2024/04/20/14/BMjAyNDA0MjAxNDQ3NTVfNTIyMzAxMDA3XzEzMDMxMzYwMjU4N18yXzM=_b_B4…",
+    "kind": "mp4",
+    "line": "刷刷刷",
+    "episode": "1",
+    "line_count": 1,
+    "episode_count": 100,
+    "play_site_id": 6,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: video/mp4",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000 ftypisom\u0000\u0000\u0002\u0000isomiso2avc1mp41\u0000\u0000[\bmoo…"
+   },
+   "search": null,
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 7,
+   "key": "AiDj",
+   "name": "❤️AI剧┃弹幕",
+   "api": "csp_AiDjGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 2,
+    "latency_ms": 20705,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 2,
+    "first": [
+     "genre|comic_series=AI漫剧",
+     "genre|ai_series=AI真人剧"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=genre|comic_series/AI漫剧",
+     "ok": true,
+     "count": 17,
+     "folders": 0,
+     "first_title": "女配修仙：恨意越高我越强"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "女配修仙：恨意越高我越强",
+    "site_id": 7,
+    "key": "7721745586981981209",
+    "line_count": 1,
+    "lines": [
+     "AI"
+    ],
+    "episode_counts": [
+     79
+    ]
+   },
+   "play": {
+    "ok": false,
+    "code": 2002,
+    "message": "未授权的内网地址：127.0.0.1",
+    "meta": {
+     "reason": "private",
+     "target": "127.0.0.1",
+     "zone": "media_playback"
+    }
+   },
+   "search": {
+    "status": "success",
+    "count": 6,
+    "duration_ms": 1455,
+    "message": ""
+   },
+   "verdict": "host_proxy_required",
+   "note": "返回 CatVod owner 本地代理地址（do=hg 等），需宿主实现对应代理协议"
+  },
+  {
+   "id": 8,
+   "key": "seed",
+   "name": "💡聚剧┃四盘",
+   "api": "csp_SeedhubGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 3,
+    "latency_ms": 1961,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 3,
+    "first": [
+     "1=电影",
+     "3=剧集",
+     "2=动漫"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1/电影",
+     "ok": true,
+     "count": 20,
+     "folders": 20,
+     "first_title": "泥面人 Clayface"
+    },
+    {
+     "cat": "folder=/movies/138330/@folder L1",
+     "ok": true,
+     "count": 3,
+     "folders": 3,
+     "first_title": "优汐(1)"
+    },
+    {
+     "cat": "folder={\"优汐\":[{\"vod_pic\":\"https:\\/\\/sh1.pcie.pppoe.top\\/static\\/pics\\/p179459473657742913.webp@Referer=http:\\/\\/89.187.25.183:8080\",\"vod_year\":\"2026-10-22(澳大利亚) \\/ 2026-10-23(美国)\",\"vod_actor\":\"汤姆·里斯·哈里斯 娜奥米·阿基 麦克思·明格拉 威尔·柯班 杰克·库兰 埃迪·马森 路易丝·拉\",\"vod_director\":\"詹姆斯·瓦特金斯\",\"vod_area\":\"美国\",\"type_name\":\"动作 恐怖 冒险 惊悚 奇幻\",\"vod_content\":\"意外面部毁容的演员MattHage（汤姆·里斯·哈里斯饰）在注射了某种神秘物质后，获得了一种诡异的超能力——脸部可以随意撕扯改变结构，易容成他人外貌，当一位演员可以轻松成为任何人，他的精神也逐渐扭曲走向极端……\",\"vod_id\":\"\\/link_start\\/?redirect_to=pan_id_974278&movie_title=✅✅✅【泥面人】【WEB-4K】【中文字幕】【无广告】 昨天\",\"vod_name\":\"✅✅✅【泥面人】【WEB-4K】【中文字幕】【无广告】 昨天\",\"vod_remarks\":\"\"}]} L2",
+     "ok": true,
+     "count": 1,
+     "folders": 0,
+     "first_title": "✅✅✅【泥面人】【WEB-4K】【中文字幕…"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "✅✅✅【泥面人】【WEB-4K】【中文字幕】【…",
+    "site_id": 8,
+    "key": "/link_start/?redirect_to=pan_id_9742…",
+    "line_count": 2,
+    "lines": [
+     "优汐智",
+     "优汐无限"
+    ],
+    "episode_counts": [
+     1,
+     1
+    ]
+   },
+   "play": {
+    "ok": false,
+    "code": 2001,
+    "message": "Android Spider Runtime 响应超时",
+    "meta": null
+   },
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 2012,
+    "message": "Spider 返回了空结果"
+   },
+   "verdict": "player_timeout",
+   "note": "playerContent 超时"
+  },
+  {
+   "id": 9,
+   "key": "___3",
+   "name": "🦊粤迷┃港剧",
+   "api": "csp_MaiDuiDuiGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 3,
+    "latency_ms": 348,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 3,
+    "first": [
+     "0=剧集",
+     "1=电影",
+     "2=综艺"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=0/剧集",
+     "ok": true,
+     "count": 18,
+     "folders": 0,
+     "first_title": "星空下的仁医(粤)"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "星空下的仁医(粤)",
+    "site_id": 9,
+    "key": "fef3625c21c011eca22a9c7da384e5a3",
+    "line_count": 1,
+    "lines": [
+     "粤迷"
+    ],
+    "episode_counts": [
+     25
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://osqnfree.mddcloud.com.cn/170111/J024441/1/HLS/playlist_J024441_720_255_hd.m3u8?sign=8bb920d71f993475dc…",
+    "kind": "hls",
+    "line": "粤迷",
+    "episode": "星空下的仁医(粤)01",
+    "line_count": 1,
+    "episode_count": 25,
+    "play_site_id": 9,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 200 OK",
+    "proxy_content_type": "Content-Type: application/vnd.apple.mpegurl",
+    "proxy_body_bytes": 65165,
+    "proxy_body_preview": "#EXTM3U #EXT-X-VERSION:3 #EXT-X-TARGETD…"
+   },
+   "search": {
+    "status": "success",
+    "count": 0,
+    "duration_ms": 2012,
+    "message": ""
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 10,
+   "key": "___4",
+   "name": "🐱韩迷┃外剧",
+   "api": "csp_HanquanGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 4,
+    "latency_ms": 4,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 4,
+    "first": [
+     "/hxq/1.html=最新韩剧",
+     "/hxq/2.html=韩国电影",
+     "/hxq/3.html=韩国综艺",
+     "/hxq/4.html=韩国动漫"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=/hxq/1.html/最新韩剧",
+     "ok": true,
+     "count": 36,
+     "folders": 0,
+     "first_title": "妈妈发疯了"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "妈妈发疯了",
+    "site_id": 10,
+    "key": "/hanxiaoquan/4623.html",
+    "line_count": 2,
+    "lines": [
+     "云播资源",
+     "快播资源"
+    ],
+    "episode_counts": [
+     62,
+     62
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://cdn.yzzy30-play.com/20260929/59605_dcfc7b5b/index.m3u8",
+    "kind": "hls",
+    "line": "云播资源",
+    "episode": "第1集",
+    "line_count": 2,
+    "episode_count": 62,
+    "play_site_id": 10,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 200 OK",
+    "proxy_content_type": "Content-Type: application/vnd.apple.mpegurl",
+    "proxy_body_bytes": 302,
+    "proxy_body_preview": "#EXTM3U #EXT-X-STREAM-INF:PROGRAM-ID=1,…"
+   },
+   "search": {
+    "status": "success",
+    "count": 0,
+    "duration_ms": 65,
+    "message": ""
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 11,
+   "key": "___5",
+   "name": "🌞光影┃不卡",
+   "api": "csp_T4Guard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 22,
+    "latency_ms": 12361,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 22,
+    "first": [
+     "21=动作片",
+     "22=喜剧片",
+     "23=恐怖片",
+     "24=科幻片",
+     "27=战争片",
+     "28=纪录片",
+     "31=国产剧",
+     "32=欧美剧",
+     "33=香港剧",
+     "34=韩国剧"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=21/动作片",
+     "ok": true,
+     "count": 20,
+     "folders": 0,
+     "first_title": "神拳赌约"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "神拳赌约",
+    "site_id": 11,
+    "key": "178312",
+    "line_count": 1,
+    "lines": [
+     "专线"
+    ],
+    "episode_counts": [
+     1
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://v.fengbao15.com/video/shenquanduyue/a2528c0e5de7/index.m3u8",
+    "kind": "hls",
+    "line": "专线",
+    "episode": "HD",
+    "line_count": 1,
+    "episode_count": 1,
+    "play_site_id": 11,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 200 OK",
+    "proxy_content_type": "Content-Type: application/vnd.apple.mpegurl",
+    "proxy_body_bytes": 18402,
+    "proxy_body_preview": "#EXTM3U #EXT-X-VERSION:3 #EXT-X-TARGETD…"
+   },
+   "search": {
+    "status": "success",
+    "count": 7,
+    "duration_ms": 6026,
+    "message": ""
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 12,
+   "key": "___6",
+   "name": "📔厂长┃不卡",
+   "api": "csp_NewCzGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 11,
+    "latency_ms": 3800,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 11,
+    "first": [
+     "movie_bt=全部",
+     "dbtop250=豆瓣电影Top250",
+     "movie_bt_series/dyy=电影",
+     "movie_bt_series/guochanju=国产剧",
+     "movie_bt_series/mj=美剧",
+     "movie_bt_series/hj=韩剧",
+     "movie_bt_series/rj=日剧",
+     "movie_bt_series/huayudianying=华语电影",
+     "movie_bt_series/meiguodianying=欧美电影",
+     "movie_bt_series/hanguodianying=韩国电影"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=movie_bt/全部",
+     "ok": true,
+     "count": 20,
+     "folders": 0,
+     "first_title": "第一序列第二季"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "第一序列第二季",
+    "site_id": 12,
+    "key": "https://www.4kcz.com/movie/24338.htm…",
+    "line_count": 1,
+    "lines": [
+     "专线"
+    ],
+    "episode_counts": [
+     3
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://lf3-csp-sign.bytetos.com/tos-cn-i-3jr8j4ixpe/e06f24a839c5463a8eeddadfc9c58a2f?x-expires=1798124751&x-s…",
+    "kind": "mp4",
+    "line": "专线",
+    "episode": "第1集",
+    "line_count": 1,
+    "episode_count": 3,
+    "play_site_id": 12,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: video/mp4",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000 ftypisom\u0000\u0000\u0002\u0000isomiso2avc1mp41\u0000\u000e��moo…"
+   },
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 7,
+    "message": "Spider 返回了空结果"
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 13,
+   "key": "___7",
+   "name": "🌟立播┃不卡",
+   "api": "csp_LibvioGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 5,
+    "latency_ms": 757,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 5,
+    "first": [
+     "1=电影",
+     "2=剧集",
+     "4=番剧",
+     "15=日韩",
+     "16=欧美"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1/电影",
+     "ok": true,
+     "count": 18,
+     "folders": 0,
+     "first_title": "克里夫·布斯的惊险再冒险"
+    }
+   ],
+   "detail": {
+    "ok": false,
+    "code": 3001,
+    "message": "Spider 返回了空结果"
+   },
+   "play": {
+    "ok": false,
+    "code": 3001,
+    "message": "Spider 返回了空结果",
+    "meta": null
+   },
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 6,
+    "message": "Spider 返回了空结果"
+   },
+   "verdict": "detail_empty",
+   "note": "detailContent 返回空（源站拒绝/需 Cookie/接口失效）"
+  },
+  {
+   "id": 14,
+   "key": "___8",
+   "name": "👀瓜子┃不卡",
+   "api": "csp_AppgzGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 4,
+    "latency_ms": 3,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 4,
+    "first": [
+     "1=电影",
+     "2=电视剧",
+     "4=动漫",
+     "3=综艺"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1/电影",
+     "ok": true,
+     "count": 27,
+     "folders": 0,
+     "first_title": "青铜护卫队"
+    }
+   ],
+   "detail": {
+    "ok": false,
+    "code": 3001,
+    "message": "Spider 返回了空结果"
+   },
+   "play": {
+    "ok": false,
+    "code": 3001,
+    "message": "Spider 返回了空结果",
+    "meta": null
+   },
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 6,
+    "message": "Spider 返回了空结果"
+   },
+   "verdict": "detail_empty",
+   "note": "detailContent 返回空（源站拒绝/需 Cookie/接口失效）"
+  },
+  {
+   "id": 15,
+   "key": "___9",
+   "name": "🍄比特┃不卡",
+   "api": "csp_BttwooGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 3,
+    "latency_ms": 4061,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 3,
+    "first": [
+     "filter?classify=1&page==电影",
+     "filter?classify=2&page==电视剧",
+     "filter?classify=3&page==动漫"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=filter?classify=1&page=/电影",
+     "ok": true,
+     "count": 17,
+     "folders": 0,
+     "first_title": "怪奇收割"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "play/ch50nfevk",
+    "site_id": 15,
+    "key": "play/ch50nfevk",
+    "line_count": 1,
+    "lines": [
+     "自动"
+    ],
+    "episode_counts": [
+     1
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://zijieapi.douyinbyte.com/m3u8/AQAMAACvvQGiqGPmyWsttIn7Eui7NVGHfmjrZHhbKGif.m3u8",
+    "kind": "hls",
+    "line": "自动",
+    "episode": "正片",
+    "line_count": 1,
+    "episode_count": 1,
+    "play_site_id": 15,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 200 OK",
+    "proxy_content_type": "Content-Type: application/vnd.apple.mpegurl",
+    "proxy_body_bytes": 65164,
+    "proxy_body_preview": "#EXTM3U #EXT-X-VERSION:6 #EXT-X-TARGETD…"
+   },
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 1073,
+    "message": "Spider 返回了空结果"
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 16,
+   "key": "___10",
+   "name": "🥜花生┃不卡",
+   "api": "csp_HuashuGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 5,
+    "latency_ms": 5,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 5,
+    "first": [
+     "961=电影",
+     "962=剧集",
+     "963=少儿",
+     "965=栏目",
+     "966=新闻"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=961/电影",
+     "ok": true,
+     "count": 40,
+     "folders": 0,
+     "first_title": "我们仅有一次的人生"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "我们仅有一次的人生",
+    "site_id": 16,
+    "key": "961@183696",
+    "line_count": 1,
+    "lines": [
+     "专线"
+    ],
+    "episode_counts": [
+     1
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://pcvideo.5g.wasu.tv/pcsan24/pc/movie/2026-12/16/202612161359269098SoEMAUR/playlist.m3u8?auth_key=179812…",
+    "kind": "hls",
+    "line": "专线",
+    "episode": "我们仅有一次的人生",
+    "line_count": 1,
+    "episode_count": 1,
+    "play_site_id": 16,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 200 OK",
+    "proxy_content_type": "Content-Type: application/vnd.apple.mpegurl",
+    "proxy_body_bytes": 65164,
+    "proxy_body_preview": "#EXTM3U #EXT-X-VERSION:3 #EXT-X-TARGETD…"
+   },
+   "search": {
+    "status": "success",
+    "count": 0,
+    "duration_ms": 1072,
+    "message": ""
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 17,
+   "key": "___11",
+   "name": "🍓糯米┃秒播",
+   "api": "csp_NmyswvGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 5,
+    "latency_ms": 184,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 5,
+    "first": [
+     "1=电影",
+     "2=电视剧",
+     "3=综艺",
+     "4=动漫",
+     "26=短剧"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1/电影",
+     "ok": true,
+     "count": 29,
+     "folders": 0,
+     "first_title": "混在北京"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "混在北京",
+    "site_id": 17,
+    "key": "/vod-detail-id-133361.html",
+    "line_count": 1,
+    "lines": [
+     "线路1"
+    ],
+    "episode_counts": [
+     1
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://svip.xgplay20.com/2026-12-23/59877_ccEqtAOIiK0y3wIPjC/index.m3u8",
+    "kind": "hls",
+    "line": "线路1",
+    "episode": "HD中字",
+    "line_count": 1,
+    "episode_count": 1,
+    "play_site_id": 17,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 200 OK",
+    "proxy_content_type": "Content-Type: application/vnd.apple.mpegurl",
+    "proxy_body_bytes": 312,
+    "proxy_body_preview": "#EXTM3U #EXT-X-STREAM-INF:PROGRAM-ID=1,…"
+   },
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 1073,
+    "message": "Spider 返回了空结果"
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 18,
+   "key": "___12",
+   "name": "💮文采┃秒播",
+   "api": "csp_JpysGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 4,
+    "latency_ms": 676,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 4,
+    "first": [
+     "1=电影",
+     "2=电视剧",
+     "4=动漫",
+     "3=综艺"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1/电影",
+     "ok": true,
+     "count": 48,
+     "folders": 0,
+     "first_title": "沙丘3"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "沙丘3",
+    "site_id": 18,
+    "key": "148882",
+    "line_count": 1,
+    "lines": [
+     "爱电影"
+    ],
+    "episode_counts": [
+     1
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://ppvod01.kqgfbs.com/splitOut/20261219/1454831/V20261219011547051861454831/index.m3u8?t=6b2d521f&whip=11…",
+    "kind": "hls",
+    "line": "爱电影",
+    "episode": "枪版",
+    "line_count": 1,
+    "episode_count": 1,
+    "play_site_id": 18,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 200 OK",
+    "proxy_content_type": "Content-Type: application/vnd.apple.mpegurl",
+    "proxy_body_bytes": 65164,
+    "proxy_body_preview": "#EXTM3U #EXT-X-VERSION:3 #EXT-X-TARGETD…"
+   },
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 7,
+    "message": "Spider 返回了空结果"
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 19,
+   "key": "___13",
+   "name": "🧀奶酪┃秒播",
+   "api": "csp_T4Guard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 23,
+    "latency_ms": 2069,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 23,
+    "first": [
+     "6=动作片",
+     "7=喜剧片",
+     "8=爱情片",
+     "9=科幻片",
+     "10=恐怖片",
+     "12=战争片",
+     "13=国产剧",
+     "14=香港剧",
+     "15=韩国剧",
+     "16=欧美剧"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=6/动作片",
+     "ok": true,
+     "count": 20,
+     "folders": 0,
+     "first_title": "地下拳手"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "地下拳手",
+    "site_id": 19,
+    "key": "86133",
+    "line_count": 1,
+    "lines": [
+     "专线"
+    ],
+    "episode_counts": [
+     1
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://play.dyttzyv.com/20261223/37651_b0275c75/index.m3u8",
+    "kind": "hls",
+    "line": "专线",
+    "episode": "HD中字",
+    "line_count": 1,
+    "episode_count": 1,
+    "play_site_id": 19,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 200 OK",
+    "proxy_content_type": "Content-Type: application/vnd.apple.mpegurl",
+    "proxy_body_bytes": 299,
+    "proxy_body_preview": "#EXTM3U #EXT-X-STREAM-INF:PROGRAM-ID=1,…"
+   },
+   "search": {
+    "status": "success",
+    "count": 4,
+    "duration_ms": 2041,
+    "message": ""
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 20,
+   "key": "___14",
+   "name": "🍊橘猫┃多线",
+   "api": "csp_JumiTvGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 8,
+    "latency_ms": 91,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 8,
+    "first": [
+     "tvplay=电视剧",
+     "movie=电影",
+     "tvshow=综艺",
+     "comic=动漫",
+     "oumeiju=海外剧",
+     "hanguoju=4K",
+     "movie_4k=少儿",
+     "movie_ZB=短剧"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=tvplay/电视剧",
+     "ok": true,
+     "count": 20,
+     "folders": 0,
+     "first_title": "第五名发家"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "第五名发家",
+    "site_id": 20,
+    "key": "633366",
+    "line_count": 5,
+    "lines": [
+     "线路K+",
+     "高清B+",
+     "线路P1",
+     "线路QS+"
+    ],
+    "episode_counts": [
+     32,
+     32,
+     29,
+     32
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://v26-default.365yg.com/6901fc98b4ef21f46cb705447af1fa9a/6bfbaae9/video/n/everphoto-jianying-assets/o8WA…",
+    "kind": "mp4",
+    "line": "线路K+",
+    "episode": "第01集",
+    "line_count": 5,
+    "episode_count": 32,
+    "play_site_id": 20,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: tkpbs/iy8",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000 ftypisom\u0000\u0000\u0002\u0000isomiso2avc1mp41\u0000\u001acjmoo…"
+   },
+   "search": {
+    "status": "success",
+    "count": 7,
+    "duration_ms": 1878,
+    "message": ""
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 21,
+   "key": "___15",
+   "name": "📺热播┃多线",
+   "api": "csp_AppTTGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 10,
+    "latency_ms": 88,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 10,
+    "first": [
+     "10=内地",
+     "1=电影",
+     "11=动漫",
+     "13=综艺",
+     "2=韩剧",
+     "7=泰剧",
+     "8=港剧",
+     "4=日剧",
+     "5=美剧",
+     "9=台剧"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=10/内地",
+     "ok": true,
+     "count": 12,
+     "folders": 0,
+     "first_title": "主角"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "主角",
+    "site_id": 21,
+    "key": "75852",
+    "line_count": 4,
+    "lines": [
+     "播放",
+     "bf",
+     "ff",
+     "lz"
+    ],
+    "episode_counts": [
+     49,
+     48,
+     48,
+     48
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://svip.xgplay17.com/2026-05-12/14364_HaaquNPrUrH7WITHjM/index.m3u8",
+    "kind": "hls",
+    "line": "bf",
+    "episode": "1",
+    "line_count": 4,
+    "episode_count": 48,
+    "play_site_id": 21,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 200 OK",
+    "proxy_content_type": "Content-Type: application/vnd.apple.mpegurl",
+    "proxy_body_bytes": 65164,
+    "proxy_body_preview": "#EXTM3U #EXT-X-VERSION:3 #EXT-X-TARGETD…"
+   },
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 2012,
+    "message": "Spider 返回了空结果"
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 22,
+   "key": "___16",
+   "name": "☁️风云┃多线",
+   "api": "csp_FyGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 8,
+    "latency_ms": 5,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 8,
+    "first": [
+     "/label/qq=腾讯VIP精选",
+     "/label/bli=B站VIP精选",
+     "/label/youku=优酷VIP精选",
+     "5=短剧",
+     "2=电视剧",
+     "1=电影",
+     "4=动漫",
+     "3=综艺"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=/label/qq/腾讯VIP精选",
+     "ok": true,
+     "count": 24,
+     "folders": 0,
+     "first_title": "新聊斋"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "新聊斋",
+    "site_id": 22,
+    "key": "100844",
+    "line_count": 4,
+    "lines": [
+     "蓝光2k(22)",
+     "自营t(24)",
+     "自营y(23)",
+     "自营r(24)"
+    ],
+    "episode_counts": [
+     22,
+     24,
+     23,
+     24
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://svip.tyghyj.com/wug/cloud/flv/a5f09242a9a387c75c60b4e4349470a0/63599831aaa29f9a3f2b788108e8f135/6b2d28…",
+    "kind": "hls",
+    "line": "蓝光2k(22)",
+    "episode": "1",
+    "line_count": 4,
+    "episode_count": 22,
+    "play_site_id": 22,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 200 OK",
+    "proxy_content_type": "Content-Type: application/vnd.apple.mpegurl",
+    "proxy_body_bytes": 65164,
+    "proxy_body_preview": "#EXTM3U #EXT-X-VERSION:3 #EXT-X-PLAYLIS…"
+   },
+   "search": {
+    "status": "success",
+    "count": 0,
+    "duration_ms": 3720,
+    "message": ""
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 23,
+   "key": "___17",
+   "name": "🥝荐片┃多线",
+   "api": "csp_JPJGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 6,
+    "latency_ms": 4,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 6,
+    "first": [
+     "1=电影",
+     "2=电视剧",
+     "3=动漫",
+     "4=综艺",
+     "50=纪录片",
+     "99=Netflix"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1/电影",
+     "ok": true,
+     "count": 14,
+     "folders": 0,
+     "first_title": "覆面系"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "覆面系",
+    "site_id": 23,
+    "key": "55827",
+    "line_count": 19,
+    "lines": [
+     "VIP线路播放",
+     "极速蓝光",
+     "高速蓝光",
+     "高清线路1"
+    ],
+    "episode_counts": [
+     4,
+     4,
+     4,
+     1
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://mv.gzlcl.com/api/v2/vip/normal/12405/index.m3u8",
+    "kind": "hls",
+    "line": "VIP线路播放",
+    "episode": "BD日语中字",
+    "line_count": 19,
+    "episode_count": 4,
+    "play_site_id": 23,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 200 OK",
+    "proxy_content_type": "Content-Type: application/vnd.apple.mpegurl",
+    "proxy_body_bytes": 3159,
+    "proxy_body_preview": "#EXTM3U #EXT-X-VERSION:3 #EXT-X-TARGETD…"
+   },
+   "search": {
+    "status": "success",
+    "count": 20,
+    "duration_ms": 1794,
+    "message": ""
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 24,
+   "key": "___18",
+   "name": "🏝皮蛋┃多线",
+   "api": "csp_PianDiGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 4,
+    "latency_ms": 3,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 4,
+    "first": [
+     "all=全部",
+     "movie=电影",
+     "series=剧集",
+     "anime=动漫"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=all/全部",
+     "ok": true,
+     "count": 16,
+     "folders": 0,
+     "first_title": "新聊斋"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "新聊斋",
+    "site_id": 24,
+    "key": "av_TXzT3H4oWOyHE5q5oYZQxiyDolnTJI6v7…",
+    "line_count": 11,
+    "lines": [
+     "1080P-官方S",
+     "1080P-官方Z",
+     "1080P-官方V",
+     "高清-官方B"
+    ],
+    "episode_counts": [
+     24,
+     24,
+     24,
+     24
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://lf9-csp-sign.bytetos.com/tos-cn-v-5f73e7/os2IAIPurJzIWOUeFmuRhVn4A9fG1CL5G1kBYe?x-expires=1798124542&x…",
+    "kind": "mp4",
+    "line": "1080P-官方S",
+    "episode": "第1集",
+    "line_count": 11,
+    "episode_count": 24,
+    "play_site_id": 24,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: video/mp4",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000 ftypisom\u0000\u0000\u0002\u0000isomiso2avc1mp41\u0000\u001fQDmoo…"
+   },
+   "search": {
+    "status": "success",
+    "count": 5,
+    "duration_ms": 1739,
+    "message": ""
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 25,
+   "key": "_6V",
+   "name": "🧲新6V┃磁力",
+   "api": "csp_SixVGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 12,
+    "latency_ms": 5,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 12,
+    "first": [
+     "dianshiju/guoju=国剧",
+     "dianshiju/rihanju=日韩剧",
+     "dianshiju/oumeiju=欧美剧",
+     "xijupian=喜剧片",
+     "dongzuopian=动作片",
+     "aiqingpian=爱情片",
+     "kehuanpian=科幻片",
+     "kongbupian=恐怖片",
+     "juqingpian=剧情片",
+     "zhanzhengpian=战争片"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=dianshiju/guoju/国剧",
+     "ok": true,
+     "count": 16,
+     "folders": 0,
+     "first_title": "广州风云"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "广州风云",
+    "site_id": 25,
+    "key": "/dianshiju/guoju/30215.html",
+    "line_count": 1,
+    "lines": [
+     "此磁力源是边下载边播，内存小的…"
+    ],
+    "episode_counts": [
+     2
+    ]
+   },
+   "play": {
+    "ok": false,
+    "code": 2002,
+    "message": "不允许的协议：magnet",
+    "meta": {
+     "reason": "scheme",
+     "target": "magnet:?xt=urn:btih:80f40daedc872fd9208be26de98f216c14d43c3b&dn=%E5%B9%BF%E5%B7%9E%E9%A3%8E%E4%BA%9101-12&xl=7735059320&tr=http%3A%2F%2F004430.xyz%2Fannounce",
+     "zone": "media_playback"
+    }
+   },
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 1455,
+    "message": "Spider 返回了空结果"
+   },
+   "verdict": "magnet_only",
+   "note": "仅返回磁力链（协议不被播放器接受）"
+  },
+  {
+   "id": 26,
+   "key": "Dm84",
+   "name": "🚌巴士┃动漫",
+   "api": "csp_Dm84Guard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 0,
+    "latency_ms": 458,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 0,
+    "first": []
+   },
+   "lists": [],
+   "detail": null,
+   "play": null,
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 1455,
+    "message": "Spider 返回了空结果"
+   },
+   "skipped": "no playable item in list (empty list / folder-only / list error)",
+   "verdict": "list_skipped",
+   "note": "列表未执行（分类为空/超时）"
+  },
+  {
+   "id": 27,
+   "key": "___19",
+   "name": "⚽九五┃看球",
+   "api": "csp_K9580Guard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 4,
+    "latency_ms": 1596,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 4,
+    "first": [
+     "live_tab=📡 赛事直播",
+     "replay_all=🎬 全部回放",
+     "replay_football=⚽ 足球回放",
+     "replay_basketball=🏀 篮球回放"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=live_tab/📡 赛事直播",
+     "ok": true,
+     "count": 59,
+     "folders": 0,
+     "first_title": "新西伯利亚 59-68 列夫达"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "新西伯利亚 59-68 列夫达",
+    "site_id": 27,
+    "key": "live###wy_3939556",
+    "line_count": 1,
+    "lines": [
+     "直播线路"
+    ],
+    "episode_counts": [
+     2
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://hello.ooo0ooo.top/live/3939556.m3u8",
+    "kind": "hls",
+    "line": "直播线路",
+    "episode": "线路1",
+    "line_count": 1,
+    "episode_count": 2,
+    "play_site_id": 27,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 200 OK",
+    "proxy_content_type": "Content-Type: application/vnd.apple.mpegurl",
+    "proxy_body_bytes": 367,
+    "proxy_body_preview": "#EXTM3U #EXT-X-STREAM-INF:BANDWIDTH=120…"
+   },
+   "search": null,
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 28,
+   "key": "___20",
+   "name": "🏀多多┃回放",
+   "api": "csp_DoubaoGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 4,
+    "latency_ms": 20485,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 4,
+    "first": [
+     "live_tab=📡 赛事直播",
+     "replay_all=🎬 全部回放",
+     "replay_football=⚽ 足球回放",
+     "replay_basketball=🏀 篮球回放"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=live_tab/📡 赛事直播",
+     "ok": true,
+     "count": 40,
+     "folders": 0,
+     "first_title": "迪拜胜利 2-1 豪尔费坎"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "迪拜胜利 2-1 豪尔费坎",
+    "site_id": 28,
+    "key": "live###30138",
+    "line_count": 1,
+    "lines": [
+     "直播线路"
+    ],
+    "episode_counts": [
+     4
+    ]
+   },
+   "play": {
+    "ok": false,
+    "code": 2004,
+    "message": "无法解析域名：www.rtmpcdn.com",
+    "meta": null
+   },
+   "search": null,
+   "verdict": "player_failed",
+   "note": "无法解析域名：www.rtmpcdn.com"
+  },
+  {
+   "id": 29,
+   "key": "___21",
+   "name": "🏐吃瓜┃看球",
+   "api": "csp_LiveGzGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 4,
+    "latency_ms": 896,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 4,
+    "first": [
+     "1-0-0=热播",
+     "0-37-0=NBA",
+     "0-0-1=足球",
+     "0-0-2=篮球"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1-0-0/热播",
+     "ok": true,
+     "count": 20,
+     "folders": 0,
+     "first_title": "同曦 vs 浙江"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "同曦 vs 浙江",
+    "site_id": 29,
+    "key": "8509246-3941210-2",
+    "line_count": 2,
+    "lines": [
+     "中文解说",
+     "赛场原声"
+    ],
+    "episode_counts": [
+     1,
+     1
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://pullgz721.qmuiw.com/live/hd-zh-2-3941210.m3u8?auth_key=1798121555-0-0-946fa41d97f4042118848d0d122660e2",
+    "kind": "hls",
+    "line": "中文解说",
+    "episode": "1",
+    "line_count": 2,
+    "episode_count": 1,
+    "play_site_id": 29,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 404 Not Found",
+    "proxy_content_type": "Content-Type: application/vnd.apple.mpegurl",
+    "proxy_body_bytes": 17,
+    "proxy_body_preview": "stream not found "
+   },
+   "search": null,
+   "verdict": "proxy_failed",
+   "note": "代理取流失败（HTTP/1.1 404 Not Found）"
+  },
+  {
+   "id": 30,
+   "key": "MTV",
+   "name": "🎶明星┃MV",
+   "api": "csp_BiliGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 129,
+    "latency_ms": 222,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 129,
+    "first": [
+     "peizhi=登陆配置",
+     "MV=MV",
+     "抖音音乐MV=抖音音乐",
+     "快手音乐MV=快手音乐",
+     "酷狗音乐MV=酷狗音乐",
+     "酷我音乐MV=酷我音乐",
+     "QQ音乐MV=QQ音乐",
+     "无损音乐=无损音乐",
+     "助眠曲MV=助眠曲",
+     "钢琴曲MV=钢琴曲"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=MV/MV",
+     "ok": true,
+     "count": 20,
+     "folders": 0,
+     "first_title": "【Love Story｜官方MV】小鬼王琳…"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "【Love Story｜官方MV】小鬼王琳凯抒…",
+    "site_id": 30,
+    "key": "BV13PSHz9EYV@117837058343810",
+    "line_count": 2,
+    "lines": [
+     "B站",
+     "相关"
+    ],
+    "episode_counts": [
+     1,
+     50
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://upos-sz-mirrorcoso1.bilivideo.com/upgcxcode/87/41/44715674187/44715674187-1-16.mp4?e=ig8euxZM2rNcNbRVh…",
+    "kind": "mp4",
+    "line": "B站",
+    "episode": "【Love Story｜官方MV】小鬼王琳凯抒…",
+    "line_count": 2,
+    "episode_count": 1,
+    "play_site_id": 30,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: video/mp4",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000 ftypisom\u0000\u0000\u0002\u0000isomiso2avc1mp41\u0000\u0002V=moo…"
+   },
+   "search": null,
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 31,
+   "key": "_____2",
+   "name": "🎧有声┃小说",
+   "api": "csp_YueTingGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 2,
+    "latency_ms": 5,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 2,
+    "first": [
+     "2=小说",
+     "1=评书"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=2/小说",
+     "ok": true,
+     "count": 20,
+     "folders": 0,
+     "first_title": "青山丨头陀渊演播丨轻松搞笑丨重生穿越丨古代…"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "青山丨头陀渊演播丨轻松搞笑丨重生穿越丨古代权谋…",
+    "site_id": 31,
+    "key": "3327311646",
+    "line_count": 1,
+    "lines": [
+     "听听"
+    ],
+    "episode_counts": [
+     1394
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://fmfm.fdhtbz.cn/stream/eJziCU2TNneOqS-IrSoIjY5KKIytLgyOjqqqcVSpZQEEAAD__5ISCfc.?ts=1798118625&sign=4074…",
+    "kind": "mp4",
+    "line": "听听",
+    "episode": "青山 第1集 归零（点击评论区置顶评论， 进入…",
+    "line_count": 1,
+    "episode_count": 1394,
+    "play_site_id": 31,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: audio/mp4",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000 ftypM4A \u0000\u0000\u0000\u0001M4A isomiso2mp42\u0000\u0000��moo…"
+   },
+   "search": null,
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 32,
+   "key": "Aid",
+   "name": "🚑急救┃教学",
+   "api": "csp_FirstAidGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 8,
+    "latency_ms": 3,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 8,
+    "first": [
+     "jijiu|0=急救技能",
+     "jijiu|1=家庭生活",
+     "jijiu|2=急危重症",
+     "jijiu|3=常见损伤",
+     "jijiu|4=动物致伤",
+     "jijiu|5=海洋急救",
+     "jijiu|6=中毒急救",
+     "jijiu|7=意外事故"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=jijiu|0/急救技能",
+     "ok": true,
+     "count": 19,
+     "folders": 0,
+     "first_title": "人工呼吸"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "人工呼吸法",
+    "site_id": 32,
+    "key": "https://m.youlai.cn/jijiu/article/94…",
+    "line_count": 1,
+    "lines": [
+     "Qile"
+    ],
+    "episode_counts": [
+     1
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://vod.youlai.cn/72de8cf0d9914731ac2fd288728b5e4a/a1a38082a6b948f2b0613cd995721d20-c65de217ed281ce147a07b…",
+    "kind": "mp4",
+    "line": "Qile",
+    "episode": "人工呼吸法",
+    "line_count": 1,
+    "episode_count": 1,
+    "play_site_id": 32,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: video/mp4",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000 ftypisom\u0000\u0000\u0002\u0000isomiso2avc1mp41\u0000\u0002��moo…"
+   },
+   "search": null,
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 33,
+   "key": "__js",
+   "name": "🐯虎牙┃直播",
+   "api": "https://ghproxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/drpy2.min.js",
+   "runtime": "js_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 4,
+    "latency_ms": 176,
+    "reason": null,
+    "detail": "drpy2 JS 运行时（node v24.18.0）"
+   },
+   "categories": {
+    "ok": true,
+    "count": 4,
+    "first": [
+     "8=娱乐",
+     "1=网游",
+     "2=单机",
+     "3=手游"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=8/娱乐",
+     "ok": true,
+     "count": 120,
+     "folders": 0,
+     "first_title": "【周星星】星爷经典不间断"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "片名",
+    "site_id": 33,
+    "key": "11342412",
+    "line_count": 1,
+    "lines": [
+     "免费分享"
+    ],
+    "episode_counts": [
+     1
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://m.huya.com/11342412",
+    "kind": "mp4",
+    "line": "免费分享",
+    "episode": "嗅探播放",
+    "line_count": 1,
+    "episode_count": 1,
+    "play_site_id": 33,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 200 OK",
+    "proxy_content_type": "Content-Type: text/html;charset=utf-8",
+    "proxy_body_bytes": 56458,
+    "proxy_body_preview": "         <!DOCTYPE html>         <html …"
+   },
+   "search": {
+    "status": "success",
+    "count": 0,
+    "duration_ms": 2004,
+    "message": ""
+   },
+   "verdict": "sniff_page",
+   "note": "播放地址是直播/网页地址，需 WebView 嗅探（内置播放器不能直接播）"
+  },
+  {
+   "id": 34,
+   "key": "__js_2",
+   "name": "🐟斗鱼┃直播",
+   "api": "https://ghproxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/drpy2.min.js",
+   "runtime": "js_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 9,
+    "latency_ms": 178,
+    "reason": null,
+    "detail": "drpy2 JS 运行时（node v24.18.0）"
+   },
+   "categories": {
+    "ok": true,
+    "count": 9,
+    "first": [
+     "yl=娱乐天地",
+     "PCgame=网游竞技",
+     "djry=单机热游",
+     "syxx=手游休闲",
+     "yz=颜值",
+     "kjwh=科技文化",
+     "yp=语音互动",
+     "voice=语音直播",
+     "znl=正能量"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=yl/娱乐天地",
+     "ok": true,
+     "count": 8,
+     "folders": 0,
+     "first_title": "RM轮播&amp;点播(直播时间不固定)"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "片名",
+    "site_id": 34,
+    "key": "4184217",
+    "line_count": 1,
+    "lines": [
+     "免费分享"
+    ],
+    "episode_counts": [
+     1
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://m.douyu.com/4184217?dyshid=0-1c6d52c74b1e6bec7aa63a8e000617p1&dyshci=181",
+    "kind": "mp4",
+    "line": "免费分享",
+    "episode": "嗅探播放",
+    "line_count": 1,
+    "episode_count": 1,
+    "play_site_id": 34,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 200 OK",
+    "proxy_content_type": "Content-Type: text/html;charset=utf-8",
+    "proxy_body_bytes": 65172,
+    "proxy_body_preview": "<!DOCTYPE html>     <html lang=\"zh-cn\">…"
+   },
+   "search": {
+    "status": "success",
+    "count": 0,
+    "duration_ms": 410,
+    "message": ""
+   },
+   "verdict": "sniff_page",
+   "note": "播放地址是直播/网页地址，需 WebView 嗅探（内置播放器不能直接播）"
+  },
+  {
+   "id": 35,
+   "key": "ZPan",
+   "name": "🎈盘搜┃四盘",
+   "api": "csp_S_zpsGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 1,
+    "latency_ms": 3,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 1,
+    "first": [
+     "1=🍓本源是网盘搜索源，仅支持搜…"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1/🍓本源是网盘搜索源，仅支持搜索",
+     "ok": false,
+     "code": 3001,
+     "message": "Spider 返回了空结果"
+    }
+   ],
+   "detail": null,
+   "play": null,
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 985,
+    "message": "Spider 返回了空结果"
+   },
+   "skipped": "no playable item in list (empty list / folder-only / list error)",
+   "verdict": "search_only",
+   "note": "仅搜索源：本关键词无结果（Spider 返回了空结果）"
+  },
+  {
+   "id": 36,
+   "key": "JPan",
+   "name": "🦋易搜┃四盘",
+   "api": "csp_S_zpsGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 1,
+    "latency_ms": 3,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 1,
+    "first": [
+     "1=🍓本源是网盘搜索源，仅支持搜…"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1/🍓本源是网盘搜索源，仅支持搜索",
+     "ok": false,
+     "code": 3001,
+     "message": "Spider 返回了空结果"
+    }
+   ],
+   "detail": null,
+   "play": null,
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 1073,
+    "message": "Spider 返回了空结果"
+   },
+   "skipped": "no playable item in list (empty list / folder-only / list error)",
+   "verdict": "search_only",
+   "note": "仅搜索源：本关键词无结果（Spider 返回了空结果）"
+  },
+  {
+   "id": 37,
+   "key": "YpanSo",
+   "name": "🐌盘她┃夸父",
+   "api": "csp_YpanSoGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 1,
+    "latency_ms": 3,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 1,
+    "first": [
+     "1=🍓本源是网盘搜索源，仅支持搜…"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1/🍓本源是网盘搜索源，仅支持搜索",
+     "ok": false,
+     "code": 3001,
+     "message": "Spider 返回了空结果"
+    }
+   ],
+   "detail": null,
+   "play": null,
+   "search": {
+    "status": "success",
+    "count": 15,
+    "duration_ms": 866,
+    "message": ""
+   },
+   "skipped": "no playable item in list (empty list / folder-only / list error)",
+   "verdict": "search_only_ok",
+   "note": "仅搜索源：分类为提示卡，搜索得到 15 条"
+  },
+  {
+   "id": 38,
+   "key": "BpanSo",
+   "name": "🐞盘他┃嘟嘟",
+   "api": "csp_BpanSoGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 1,
+    "latency_ms": 4,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 1,
+    "first": [
+     "1=🍓本源是网盘搜索源，仅支持搜…"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1/🍓本源是网盘搜索源，仅支持搜索",
+     "ok": false,
+     "code": 3001,
+     "message": "Spider 返回了空结果"
+    }
+   ],
+   "detail": null,
+   "play": null,
+   "search": {
+    "status": "success",
+    "count": 5,
+    "duration_ms": 2490,
+    "message": ""
+   },
+   "skipped": "no playable item in list (empty list / folder-only / list error)",
+   "verdict": "search_only_ok",
+   "note": "仅搜索源：分类为提示卡，搜索得到 5 条"
+  },
+  {
+   "id": 39,
+   "key": "___22",
+   "name": "🌶️抠抠┃搜搜",
+   "api": "csp_KkSsGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 1,
+    "latency_ms": 3,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 1,
+    "first": [
+     "1=🍓本源是网盘搜索源，仅支持搜…"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1/🍓本源是网盘搜索源，仅支持搜索",
+     "ok": false,
+     "code": 3001,
+     "message": "Spider 返回了空结果"
+    }
+   ],
+   "detail": null,
+   "play": null,
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 424,
+    "message": "Spider 返回了空结果"
+   },
+   "skipped": "no playable item in list (empty list / folder-only / list error)",
+   "verdict": "search_only",
+   "note": "仅搜索源：本关键词无结果（Spider 返回了空结果）"
+  },
+  {
+   "id": 40,
+   "key": "UC",
+   "name": "🌈优汐┃搜搜",
+   "api": "csp_UuSsGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 1,
+    "latency_ms": 8,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 1,
+    "first": [
+     "1=🍓本源是网盘搜索源，仅支持搜…"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1/🍓本源是网盘搜索源，仅支持搜索",
+     "ok": false,
+     "code": 3001,
+     "message": "Spider 返回了空结果"
+    }
+   ],
+   "detail": null,
+   "play": null,
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 527,
+    "message": "Spider 返回了空结果"
+   },
+   "skipped": "no playable item in list (empty list / folder-only / list error)",
+   "verdict": "search_only",
+   "note": "仅搜索源：本关键词无结果（Spider 返回了空结果）"
+  },
+  {
+   "id": 41,
+   "key": "Bili",
+   "name": "🅱哔哔合集┃弹幕",
+   "api": "csp_BiliGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": true,
+    "categories": 41,
+    "latency_ms": 172,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 41,
+    "first": [
+     "peizhi=登陆配置",
+     "一口气沙雕动漫=沙雕动漫",
+     "动漫合集=动漫",
+     "纪录片超清=纪录片",
+     "演唱会超清=演唱会",
+     "美食超清=美食",
+     "食谱=食谱",
+     "体育超清=体育",
+     "球星=球星",
+     "旅游=旅游"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=一口气沙雕动漫/沙雕动漫",
+     "ok": true,
+     "count": 19,
+     "folders": 0,
+     "first_title": "穿越废土捡垃圾，这游戏也太真实了！【1-8…"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "穿越废土捡垃圾，这游戏也太真实了！【1-8季】",
+    "site_id": 41,
+    "key": "BV1QsSFzfEPV@117822965417918",
+    "line_count": 2,
+    "lines": [
+     "B站",
+     "相关"
+    ],
+    "episode_counts": [
+     4,
+     40
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://upos-lcdn-cqgl02.solseed.cn/upgcxcode/96/00/44634410096/44634410096-1-16.mp4?e=ig8euxZM2rNcNbRVhwdVhwd…",
+    "kind": "mp4",
+    "line": "B站",
+    "episode": "1",
+    "line_count": 2,
+    "episode_count": 4,
+    "play_site_id": 41,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: video/mp4",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000 ftypisom\u0000\u0000\u0002\u0000isomiso2avc1mp41\u0002�\u0012�moo…"
+   },
+   "search": {
+    "status": "success",
+    "count": 20,
+    "duration_ms": 649,
+    "message": ""
+   },
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 42,
+   "key": "Biliych",
+   "name": "🅱哔哔演唱会┃弹幕",
+   "api": "csp_BiliGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 9,
+    "latency_ms": 164,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 9,
+    "first": [
+     "peizhi=登陆配置",
+     "演唱会超清=演唱会筛选",
+     "粤语歌曲超清=粤语",
+     "2022年热们歌曲超清=热榜",
+     "抖音神曲超清=抖音神曲",
+     "经典老歌超清=经典老歌",
+     "DJ歌曲超清=DJ",
+     "网红翻唱歌曲超清=网红翻唱",
+     "韩国女团演唱会超清=韩国女团"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=演唱会超清/演唱会筛选",
+     "ok": true,
+     "count": 19,
+     "folders": 0,
+     "first_title": "【4K修复/标准舞曲1】林翠萍《立体演唱会…"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "【4K修复/标准舞曲1】林翠萍《立体演唱会专辑…",
+    "site_id": 42,
+    "key": "BV1xj411v7E4@449854681",
+    "line_count": 2,
+    "lines": [
+     "B站",
+     "相关"
+    ],
+    "episode_counts": [
+     12,
+     40
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://upos-sz-estgcos.bilivideo.com/upgcxcode/12/75/1302627512/1302627512-1-16.mp4?e=ig8euxZM2rNcNbRVhwdVhwd…",
+    "kind": "mp4",
+    "line": "B站",
+    "episode": "故乡（恰恰）",
+    "line_count": 2,
+    "episode_count": 12,
+    "play_site_id": 42,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: application/octet-stream",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000 ftypisom\u0000\u0000\u0002\u0000isomiso2avc1mp41\u0000\u0004�emoo…"
+   },
+   "search": null,
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 43,
+   "key": "dr____",
+   "name": "📚儿童┃启蒙",
+   "api": "https://ghproxy.net/https://raw.githubusercontent.com/fantaiying7/EXT/refs/heads/main/drpy2.min.js",
+   "runtime": "js_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 4,
+    "latency_ms": 2709,
+    "reason": null,
+    "detail": "drpy2 JS 运行时（node v24.18.0）"
+   },
+   "categories": {
+    "ok": true,
+    "count": 4,
+    "first": [
+     "2=儿歌",
+     "3=故事",
+     "4=国学",
+     "25=启蒙"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=2/儿歌",
+     "ok": true,
+     "count": 30,
+     "folders": 0,
+     "first_title": "稳稳重重大卡车"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "稳稳重重大卡车",
+    "site_id": 43,
+    "key": "2$3689@@稳稳重重大卡车@@https://resource-cd…",
+    "line_count": 1,
+    "lines": [
+     "免费分享"
+    ],
+    "episode_counts": [
+     1
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://resource-cdn.tuxiaobei.com/video/lomLWfCj5K0yZ_uJSWFiUp-3202k.mp4",
+    "kind": "mp4",
+    "line": "免费分享",
+    "episode": "嗅探播放",
+    "line_count": 1,
+    "episode_count": 1,
+    "play_site_id": 43,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: video/mp4",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000\u0018ftypisom\u0000\u0000\u0000\u0001isomavc1\u0000\u00014�moov\u0000\u0000\u0000lmvh…"
+   },
+   "search": null,
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 44,
+   "key": "_____3",
+   "name": "📚少儿┃教育",
+   "api": "csp_BiliGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 15,
+    "latency_ms": 88,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 15,
+    "first": [
+     "peizhi=登陆配置",
+     "儿童早教=儿童早教",
+     "儿童启蒙故事=儿童启蒙故事",
+     "儿童英语启蒙=儿童英语启蒙",
+     "儿童歌曲=儿童歌曲",
+     "儿童绘画=儿童绘画",
+     "睡前故事=睡前故事",
+     "儿童动画=儿童动画",
+     "儿童音乐=儿童音乐",
+     "儿童安全教育=儿童安全教育"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=儿童早教/儿童早教",
+     "ok": true,
+     "count": 20,
+     "folders": 0,
+     "first_title": "可爱鸭鸭乐园启蒙动画，认识物体、学习表达，…"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "可爱鸭鸭乐园启蒙动画，认识物体、学习表达，学会…",
+    "site_id": 44,
+    "key": "BV19nyczXEFj@117772180784419",
+    "line_count": 2,
+    "lines": [
+     "B站",
+     "相关"
+    ],
+    "episode_counts": [
+     1,
+     61
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://upos-lcdn-cqgl02.solseed.cn/upgcxcode/53/02/44387340253/44387340253-1-16.mp4?e=ig8euxZM2rNcNbRVhwdVhwd…",
+    "kind": "mp4",
+    "line": "B站",
+    "episode": "lv_0_20261212152646",
+    "line_count": 2,
+    "episode_count": 1,
+    "play_site_id": 44,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: video/mp4",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000 ftypisom\u0000\u0000\u0002\u0000isomiso2avc1mp41\u0000%DYmoo…"
+   },
+   "search": null,
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 45,
+   "key": "_____4",
+   "name": "📚小学┃课堂",
+   "api": "csp_BiliGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 19,
+    "latency_ms": 123,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 19,
+    "first": [
+     "peizhi=登陆配置",
+     "1年级语文=1年级语文",
+     "1年级数学=1年级数学",
+     "1年级英语=1年级英语",
+     "2年级语文=2年级语文",
+     "2年级数学=2年级数学",
+     "2年级英语=2年级英语",
+     "3年级语文=3年级语文",
+     "3年级数学=3年级数学",
+     "3年级英语=3年级英语"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=1年级语文/1年级语文",
+     "ok": true,
+     "count": 20,
+     "folders": 0,
+     "first_title": "【98集全】2026新版 小学语文 一年级…"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "【98集全】2026新版 小学语文 一年级上册…",
+    "site_id": 45,
+    "key": "BV1cBbr68Etw@117114530759751",
+    "line_count": 2,
+    "lines": [
+     "B站",
+     "相关"
+    ],
+    "episode_counts": [
+     100,
+     42
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://upos-sz-estghw.bilivideo.com/upgcxcode/04/22/41012822204/41012822204_qe1-1-16.mp4?e=ig8euxZM2rNcNbRVhw…",
+    "kind": "mp4",
+    "line": "B站",
+    "episode": "1.01-我是中国人",
+    "line_count": 2,
+    "episode_count": 100,
+    "play_site_id": 45,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: video/mp4",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000 ftypisom\u0000\u0000\u0002\u0000isomiso2avc1mp41\u0000\b��moo…"
+   },
+   "search": null,
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 46,
+   "key": "_____5",
+   "name": "📚初中┃课堂",
+   "api": "csp_BiliGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 25,
+    "latency_ms": 138,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 25,
+    "first": [
+     "peizhi=登陆配置",
+     "7年级语文=7年级语文",
+     "7年级数学=7年级数学",
+     "7年级英语=7年级英语",
+     "7年级历史=7年级历史",
+     "7年级地理=7年级地理",
+     "7年级生物=7年级生物",
+     "7年级物理=7年级物理",
+     "7年级化学=7年级化学",
+     "8年级语文=8年级语文"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=7年级语文/7年级语文",
+     "ok": true,
+     "count": 20,
+     "folders": 0,
+     "first_title": "【全166集】【语文七年级·上册】2026…"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "【全166集】【语文七年级·上册】2026暑假…",
+    "site_id": 46,
+    "key": "BV1Ly7G6kEpX@116814939949432",
+    "line_count": 2,
+    "lines": [
+     "B站",
+     "相关"
+    ],
+    "episode_counts": [
+     23,
+     42
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/78/58/39396705878/39396705878-1-16.mp4?e=ig8euxZM2rNcNbRVhwd…",
+    "kind": "mp4",
+    "line": "B站",
+    "episode": "1.春",
+    "line_count": 2,
+    "episode_count": 23,
+    "play_site_id": 46,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: video/mp4",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000 ftypisom\u0000\u0000\u0002\u0000isomiso2avc1mp41\u0000\u0015\u0006�moo…"
+   },
+   "search": null,
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 47,
+   "key": "_____6",
+   "name": "📚高中┃课堂",
+   "api": "csp_BiliGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": true,
+    "categories": 30,
+    "latency_ms": 169,
+    "reason": null,
+    "detail": null
+   },
+   "categories": {
+    "ok": true,
+    "count": 30,
+    "first": [
+     "peizhi=登陆配置",
+     "高一语文=高一语文",
+     "高一数学=高一数学",
+     "高一英语=高一英语",
+     "高一历史=高一历史",
+     "高一地理=高一地理",
+     "高一生物=高一生物",
+     "高一思想政治=高一思想政治",
+     "高一物理=高一物理",
+     "高一化学=高一化学"
+    ]
+   },
+   "lists": [
+    {
+     "cat": "cat=高一语文/高一语文",
+     "ok": true,
+     "count": 20,
+     "folders": 0,
+     "first_title": "【高中语文必修一全集】高一【高中语文】必修…"
+    }
+   ],
+   "detail": {
+    "ok": true,
+    "title": "【高中语文必修一全集】高一【高中语文】必修上册…",
+    "site_id": 47,
+    "key": "BV1jSeQ68E7v@117295456198175",
+    "line_count": 2,
+    "lines": [
+     "B站",
+     "相关"
+    ],
+    "episode_counts": [
+     54,
+     40
+    ]
+   },
+   "play": {
+    "ok": true,
+    "url": "https://upos-sz-mirrorcos.bilivideo.com/upgcxcode/39/11/42016311139/42016311139-1-16.mp4?e=ig8euxZM2rNcNbRVhwd…",
+    "kind": "mp4",
+    "line": "B站",
+    "episode": "01.1.第一单元起始课",
+    "line_count": 2,
+    "episode_count": 54,
+    "play_site_id": 47,
+    "has_proxy": true,
+    "proxy_http": "HTTP/1.1 206 Partial Content",
+    "proxy_content_type": "Content-Type: video/mp4",
+    "proxy_body_bytes": 2048,
+    "proxy_body_preview": "\u0000\u0000\u0000 ftypisom\u0000\u0000\u0002\u0000isomiso2avc1mp41\u0000\u001a}�moo…"
+   },
+   "search": null,
+   "verdict": "playable",
+   "note": ""
+  },
+  {
+   "id": 48,
+   "key": "push_agent",
+   "name": "🛴手机┃推送",
+   "api": "csp_PushGuard",
+   "runtime": "android_spider",
+   "searchable": false,
+   "probe": {
+    "available": false,
+    "categories": null,
+    "latency_ms": 3,
+    "reason": "Spider 返回了空结果",
+    "detail": null
+   },
+   "categories": {
+    "ok": false,
+    "code": 3001,
+    "message": "Spider 返回了空结果"
+   },
+   "lists": [],
+   "detail": null,
+   "play": null,
+   "search": null,
+   "skipped": "no playable item in list (empty list / folder-only / list error)",
+   "verdict": "home_empty",
+   "note": "homeContent 返回空串（源站无数据/接口失效）"
+  },
+  {
+   "id": 49,
+   "key": "cc",
+   "name": "请勿信视频中任何广告",
+   "api": "csp_XPathGuard",
+   "runtime": "android_spider",
+   "searchable": true,
+   "probe": {
+    "available": false,
+    "categories": null,
+    "latency_ms": 231,
+    "reason": "Spider 执行失败[class_not_found]：插件中未找到类 com.github.catvod.spider.XPathGuard",
+    "detail": null
+   },
+   "categories": {
+    "ok": false,
+    "code": 1002,
+    "message": "Spider 执行失败[class_not_found]：插件中未找到类 com.github.catvod.spider.XPathGuard"
+   },
+   "lists": [],
+   "detail": null,
+   "play": null,
+   "search": {
+    "status": "error",
+    "count": 0,
+    "duration_ms": 415,
+    "message": "Spider 执行失败[class_not_found]：插件中未找到类 com.github.catvod.spider.XPathGuard"
+   },
+   "skipped": "no playable item in list (empty list / folder-only / list error)",
+   "verdict": "init_failed",
+   "note": "加固插件中不存在该类（配置里的 csp_XPathGuard 在 spider.bin 中无对应类）"
+  }
+ ],
+ "search_full": {
+  "code": 0,
+  "data": {
+   "cancelled": false,
+   "failed_site_count": 17,
+   "items": [
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://p3-reading-sign.fqnovelpic.com/novel-pic/a0c869ee4c65bcd5d097c88f6473c02d~tplv-81nmtwyey9-superreso-aifit:600:0.image?lk3s=ae45642e&x-expires=1803305158&x-signature=ABT52LNY8%2F3%2B5m%2FZB6ggvZKwyJ0%3D",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://p3-reading-sign.fqnovelpic.com/novel-pic/a0c869ee4c65bcd5d097c88f6473c02d~tplv-81nmtwyey9-superreso-aifit:600:0.image?lk3s=ae45642e&x-expires=1803305158&x-signature=ABT52LNY8%2F3%2B5m%2FZB6ggvZKwyJ0%3D",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "7702739950076185625",
+     "lang": "",
+     "remarks": "共5集",
+     "site_id": 7,
+     "site_key": "AiDj",
+     "site_name": "❤️AI剧┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "穿越到了流浪地球世界",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://p3-reading-sign.fqnovelpic.com/novel-pic/p2ob365c18c9c479f8c6031871159742338~tplv-81nmtwyey9-superreso-aifit:400:0.image?lk3s=253f70db&x-expires=1803305158&x-signature=ewbVkEp7y6F9r9iKrwtg0pULfOk%3D",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://p3-reading-sign.fqnovelpic.com/novel-pic/p2ob365c18c9c479f8c6031871159742338~tplv-81nmtwyey9-superreso-aifit:400:0.image?lk3s=253f70db&x-expires=1803305158&x-signature=ewbVkEp7y6F9r9iKrwtg0pULfOk%3D",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "7677549125788781630",
+     "lang": "",
+     "remarks": "1337万热度",
+     "site_id": 7,
+     "site_key": "AiDj",
+     "site_name": "❤️AI剧┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "《流浪地球1》",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [
+      {
+       "item_key": "71676",
+       "site_id": 20,
+       "site_name": "🍊橘猫┃多线",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      },
+      {
+       "item_key": "609505",
+       "site_id": 20,
+       "site_name": "🍊橘猫┃多线",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      },
+      {
+       "item_key": "24506",
+       "site_id": 23,
+       "site_name": "🥝荐片┃多线",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      },
+      {
+       "item_key": "https://pan.quark.cn/s/f81bbd55f8a6",
+       "site_id": 37,
+       "site_name": "🐌盘她┃夸父",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      },
+      {
+       "item_key": "https://pan.quark.cn/s/cbcfd23e14e9",
+       "site_id": 37,
+       "site_name": "🐌盘她┃夸父",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      },
+      {
+       "item_key": "https://pan.quark.cn/s/2232da438b52",
+       "site_id": 37,
+       "site_name": "🐌盘她┃夸父",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      },
+      {
+       "item_key": "BV1LMUyzxENc@117830649383324",
+       "site_id": 41,
+       "site_name": "🅱哔哔合集┃弹幕",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      },
+      {
+       "item_key": "BV1eBUmzaEFF@117832847197591",
+       "site_id": 41,
+       "site_name": "🅱哔哔合集┃弹幕",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      }
+     ],
+     "area": "",
+     "backdrop_url": "https://p3-reading-sign.fqnovelpic.com/novel-pic/p2oc0a55045e02637a7b5a9172dce2f1df9~tplv-81nmtwyey9-superreso-aifit:400:0.image?lk3s=253f70db&x-expires=1803305158&x-signature=N8XEDmKM117i60jblaQoD2Y3WOc%3D",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://p3-reading-sign.fqnovelpic.com/novel-pic/p2oc0a55045e02637a7b5a9172dce2f1df9~tplv-81nmtwyey9-superreso-aifit:400:0.image?lk3s=253f70db&x-expires=1803305158&x-signature=N8XEDmKM117i60jblaQoD2Y3WOc%3D",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "7627063133462350910",
+     "lang": "",
+     "remarks": "1109万热度",
+     "site_id": 7,
+     "site_key": "AiDj",
+     "site_name": "❤️AI剧┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://p3-reading-sign.fqnovelpic.com/novel-pic/e19e99a9757845dcc6c273343b8a9feb~tplv-81nmtwyey9-superreso-aifit:600:0.image?lk3s=ae45642e&x-expires=1803305158&x-signature=jPMbzQp%2BwXM%2Fid5pAGKM3kLicl0%3D",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://p3-reading-sign.fqnovelpic.com/novel-pic/e19e99a9757845dcc6c273343b8a9feb~tplv-81nmtwyey9-superreso-aifit:600:0.image?lk3s=ae45642e&x-expires=1803305158&x-signature=jPMbzQp%2BwXM%2Fid5pAGKM3kLicl0%3D",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "7700939771194919961",
+     "lang": "",
+     "remarks": "共62集",
+     "site_id": 7,
+     "site_key": "AiDj",
+     "site_name": "❤️AI剧┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "全人类搬家，没人通知我",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://p3-reading-sign.fqnovelpic.com/novel-pic/723663b7204e2495e673d4b8c67707cf~tplv-81nmtwyey9-superreso-aifit:600:0.image?lk3s=ae45642e&x-expires=1803305158&x-signature=Ca97q7LCHaTrdSBa2DLVcruzqY0%3D",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://p3-reading-sign.fqnovelpic.com/novel-pic/723663b7204e2495e673d4b8c67707cf~tplv-81nmtwyey9-superreso-aifit:600:0.image?lk3s=ae45642e&x-expires=1803305158&x-signature=Ca97q7LCHaTrdSBa2DLVcruzqY0%3D",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "7714049794854882366",
+     "lang": "",
+     "remarks": "共41集",
+     "site_id": 7,
+     "site_key": "AiDj",
+     "site_name": "❤️AI剧┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "冥途：人类遗航",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://p3-reading-sign.fqnovelpic.com/novel-pic/eb5c30764c255968df629f19713ac48a~tplv-81nmtwyey9-superreso-aifit:600:0.image?lk3s=ae45642e&x-expires=1803305158&x-signature=kKKyMbwS%2FhuJS0d8VM982f1gUdg%3D",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://p3-reading-sign.fqnovelpic.com/novel-pic/eb5c30764c255968df629f19713ac48a~tplv-81nmtwyey9-superreso-aifit:600:0.image?lk3s=ae45642e&x-expires=1803305158&x-signature=kKKyMbwS%2FhuJS0d8VM982f1gUdg%3D",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "7675944520130759704",
+     "lang": "",
+     "remarks": "共48集",
+     "site_id": 7,
+     "site_key": "AiDj",
+     "site_name": "❤️AI剧┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "南天门计划：天阙",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [
+      {
+       "item_key": "33564",
+       "site_id": 19,
+       "site_name": "🧀奶酪┃秒播",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      }
+     ],
+     "area": "大陆",
+     "backdrop_url": "https://p.bfp261211.com/upload/vod/20260127-1/f6faef2d2fad9634c523d46884a1a336.jpg",
+     "category": "短剧大全",
+     "category_id": "58",
+     "cover_url": "https://p.bfp261211.com/upload/vod/20260127-1/f6faef2d2fad9634c523d46884a1a336.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "126410",
+     "lang": "国语",
+     "remarks": "完结",
+     "site_id": 11,
+     "site_key": "___5",
+     "site_name": "🌞光影┃不卡",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球之大夏战狼",
+     "year": "2024"
+    },
+    {
+     "actor": "郭帆,刘寅,郜昂,龚格尔,王红卫,刘慈欣,徐建,魏明,丁燕来,严华,王志坚,杨艳丽,钟剑伟,崔文良,王珏文,黄飘莹,李弢,王鸿,王丹戎,阿鲲,傅若清,吴岩,贾立元,姚海军,刘德华,吴京,王智,朱颜曼滋,沙溢,宁理,李雪健",
+     "alt_sources": [
+      {
+       "item_key": "31431",
+       "site_id": 19,
+       "site_name": "🧀奶酪┃秒播",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      }
+     ],
+     "area": "中国大陆",
+     "backdrop_url": "https://p.bfp261211.com/upload/vod/20241108-1/4975a549f656ef74e81d817f33c73df9.jpg",
+     "category": "纪录片",
+     "category_id": "28",
+     "cover_url": "https://p.bfp261211.com/upload/vod/20241108-1/4975a549f656ef74e81d817f33c73df9.jpg",
+     "description": "该纪录片将带观众深入探索《流浪地球2》的幕后世界：导演、制片人、美术及特效团队等电影核心主创将亲自讲述这部科幻巨制的制作过程与他们的心路历程，观众将看到他们在追求电影艺术极致的同时，如何推动中国电影工业化进程、为中国科幻电影的未来开辟新道路。　　此外，纪录片还特别邀请了中国知名科幻学者、作家回顾中国科幻的发展历程——从早期的科幻小说到如今的科幻电影，观众将了解到百年时光中，中国科幻从萌芽到茁壮成长的过程。这是一次不容错过的中国科幻电影冒险之旅，也是一次对中国科幻未来的深情展望。",
+     "director": "郭思文",
+     "is_folder": false,
+     "key": "77886",
+     "lang": "汉语普通话",
+     "remarks": "HD",
+     "site_id": 11,
+     "site_key": "___5",
+     "site_name": "🌞光影┃不卡",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球2：再次冒险",
+     "year": "2024"
+    },
+    {
+     "actor": "吴京,屈楚萧,李光洁,吴孟达,赵今麦,隋凯,屈菁菁,张亦驰,杨皓宇,阿尔卡基·沙罗格拉茨基,李虹辰,杨轶,姜志刚,张欢,雷佳音,宁浩,刘慈欣,郭京飞,王智,张子贤,路阳,张宁,张小北,饶晓志,陶珞依,吴晓亮,龚格尔,郭帆",
+     "alt_sources": [],
+     "area": "大陆",
+     "backdrop_url": "https://p.bfp261211.com/upload/vod/20241102-1/23e1ecb819733737918ee818901dff2e.jpg",
+     "category": "电影解说",
+     "category_id": "51",
+     "cover_url": "https://p.bfp261211.com/upload/vod/20241102-1/23e1ecb819733737918ee818901dff2e.jpg",
+     "description": "近未来，科学家们发现太阳急速衰老膨胀，短时间内包括地球在内的整个太阳系都将被太阳所吞没。为了自救，人类提出一个名为“流浪地球”的大胆计划，即倾全球之力在地球表面建造上万座发动机和转向发动机，推动地球离开太阳系，用2500年的时间奔往另外一个栖息之地。中国航天员刘培强（吴京 饰）在儿子刘启四岁那年前往国际空间站，和国际同侪肩负起领航者的重任。转眼刘启（屈楚萧 饰）长大，他带着妹妹朵朵（赵今麦 饰）偷偷跑到地表，偷开外公韩子昂（吴孟达 饰）的运输车，结果不仅遭到逮捕，还遭遇了全球发动机停摆的事件。为了修好发动机，阻止地球坠入木星，全球开始展开饱和式营救，连刘启他们的车也被强征加入。在与时间赛跑的过程中，无数的人前仆后继，奋不顾身，只为延续百代子孙生存的希望……　　本片根据刘慈欣的同名小说改编。",
+     "director": "郭帆",
+     "is_folder": false,
+     "key": "77485",
+     "lang": "",
+     "remarks": "电影解说",
+     "site_id": 11,
+     "site_key": "___5",
+     "site_name": "🌞光影┃不卡",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球[电影解说]",
+     "year": "2019"
+    },
+    {
+     "actor": "吴京,刘德华,李雪健,屈楚萧,李光洁,佟丽娅",
+     "alt_sources": [],
+     "area": "中国大陆",
+     "backdrop_url": "https://p.bfp261211.com/upload/vod/20231115-1/36ecccc4a2e6a18fa6dcfb580f848249.jpg",
+     "category": "预告片",
+     "category_id": "52",
+     "cover_url": "https://p.bfp261211.com/upload/vod/20231115-1/36ecccc4a2e6a18fa6dcfb580f848249.jpg",
+     "description": "太阳即将毁灭，人类在地球表面建造出巨大的推进器，寻找新的家园。然而宇宙之路危机四伏，为了拯救地球，流浪地球时代的年轻人第三次挺身而出，展开争分夺秒的生死之战……",
+     "director": "郭帆",
+     "is_folder": false,
+     "key": "57048",
+     "lang": "汉语普通话",
+     "remarks": "",
+     "site_id": 11,
+     "site_key": "___5",
+     "site_name": "🌞光影┃不卡",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球3[预告片]",
+     "year": "2027"
+    },
+    {
+     "actor": "吴京,刘德华,李雪健,沙溢,宁理,王智",
+     "alt_sources": [],
+     "area": "中国大陆",
+     "backdrop_url": "https://p.bfp261211.com/upload/vod/20230824-1/96ee2c241aaa46a5e00dbf4e23ea0004.jpg",
+     "category": "电影解说",
+     "category_id": "51",
+     "cover_url": "https://p.bfp261211.com/upload/vod/20230824-1/96ee2c241aaa46a5e00dbf4e23ea0004.jpg",
+     "description": "在并不遥远的未来，太阳急速衰老与膨胀，再过几百年整个太阳系将被它吞噬毁灭。为了应对这场史无前例的危机，地球各国放下芥蒂，成立联合政府，试图寻找人类存续的出路。通过摸索与考量，最终推着地球逃出太阳系的“移山计划”获得压倒性胜利。人们着手建造上万台巨大的行星发动机，带着地球踏上漫漫征程。满腔赤诚的刘培强（吴京 饰）和韩朵朵（王智 饰）历经层层考验成为航天员大队的一员，并由此相知相恋。但是漫漫征途的前方，仿佛有一股神秘的力量不断破坏者人类的自救计划。看似渺小的刘培强、量子科学家图恒宇（刘德华 饰）、联合政府中国代表周喆直（李雪健 饰）以及无数平凡的地球人，构成了这项伟大计划的重要一环……                                                                    本片根据刘慈欣同名科幻小说改编。",
+     "director": "郭帆",
+     "is_folder": false,
+     "key": "51362",
+     "lang": "汉语普通话",
+     "remarks": "电影解说",
+     "site_id": 11,
+     "site_key": "___5",
+     "site_name": "🌞光影┃不卡",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球2[电影解说]",
+     "year": "2023"
+    },
+    {
+     "actor": "吴京",
+     "alt_sources": [
+      {
+       "item_key": "40510",
+       "site_id": 19,
+       "site_name": "🧀奶酪┃秒播",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      },
+      {
+       "item_key": "av_UEzXxRJ5oEL4vp-sHi1w5GMwYJl4XdqUznzSABC4yjwU6bZcJyRx_COFoCQ4xcP5IcdUshhu67P2Qb0",
+       "site_id": 24,
+       "site_name": "🏝皮蛋┃多线",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      }
+     ],
+     "area": "中国大陆",
+     "backdrop_url": "https://p.bfp261211.com/upload/vod/20230508-1/4fc284e16587f33750953cc75c0fb4d3.jpg",
+     "category": "科幻片",
+     "category_id": "24",
+     "cover_url": "https://p.bfp261211.com/upload/vod/20230508-1/4fc284e16587f33750953cc75c0fb4d3.jpg",
+     "description": "《流浪地球2》宣布定档2023大年初一，前作主要角色刘培强的扮演者吴京发来VCR，暗示自己会回归续集。",
+     "director": "郭帆",
+     "is_folder": false,
+     "key": "48499",
+     "lang": "汉语普通话",
+     "remarks": "HD",
+     "site_id": 11,
+     "site_key": "___5",
+     "site_name": "🌞光影┃不卡",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球2",
+     "year": "2023"
+    },
+    {
+     "actor": "吴京,屈楚萧,李光洁,吴孟达,赵今麦,隋凯,屈菁菁,张亦驰,杨皓宇,阿尔卡基·沙罗格拉茨基,李虹辰,杨轶,姜志刚,张欢,雷佳音,宁浩,刘慈欣,郭京飞,王智,张子贤,路阳,张宁,张小北,饶晓志,陶珞依,吴晓亮,龚格尔,郭帆",
+     "alt_sources": [
+      {
+       "item_key": "2354",
+       "site_id": 19,
+       "site_name": "🧀奶酪┃秒播",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      },
+      {
+       "item_key": "av_j20oGP911e0UEy96i_ZuVAg-9yI0XRVvQF9TxqD6pVH5Tyx2Y6D31kqpgUdvM8Su7kUbqpKO3rCx3p8",
+       "site_id": 24,
+       "site_name": "🏝皮蛋┃多线",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      }
+     ],
+     "area": "大陆",
+     "backdrop_url": "https://p.bfp261211.com/upload/vod/20230424-21/763927cd6022db2eaeb8bf29ba0ab96e.jpg",
+     "category": "科幻片",
+     "category_id": "24",
+     "cover_url": "https://p.bfp261211.com/upload/vod/20230424-21/763927cd6022db2eaeb8bf29ba0ab96e.jpg",
+     "description": "近未来，科学家们发现太阳急速衰老膨胀，短时间内包括地球在内的整个太阳系都将被太阳所吞没。为了自救，人类提出一个名为“流浪地球”的大胆计划，即倾全球之力在地球表面建造上万座发动机和转向发动机，推动地球离开太阳系，用2500年的时间奔往另外一个栖息之地。中国航天员刘培强（吴京 饰）在儿子刘启四岁那年前往国际空间站，和国际同侪肩负起领航者的重任。转眼刘启（屈楚萧 饰）长大，他带着妹妹朵朵（赵今麦 饰）偷偷跑到地表，偷开外公韩子昂（吴孟达 饰）的运输车，结果不仅遭到逮捕，还遭遇了全球发动机停摆的事件。为了修好发动机，阻止地球坠入木星，全球开始展开饱和式营救，连刘启他们的车也被强征加入。在与时间赛跑的过程中，无数的人前仆后继，奋不顾身，只为延续百代子孙生存的希望……　　本片根据刘慈欣的同名小说改编。",
+     "director": "郭帆",
+     "is_folder": false,
+     "key": "20717",
+     "lang": "国语",
+     "remarks": "已完结",
+     "site_id": 11,
+     "site_key": "___5",
+     "site_name": "🌞光影┃不卡",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球",
+     "year": "2019"
+    },
+    {
+     "actor": "",
+     "alt_sources": [
+      {
+       "item_key": "560016",
+       "site_id": 23,
+       "site_name": "🥝荐片┃多线",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      },
+      {
+       "item_key": "https://pan.quark.cn/s/df9636ad037d",
+       "site_id": 37,
+       "site_name": "🐌盘她┃夸父",
+       "source_id": 1,
+       "source_name": "饭太硬(原始配置)"
+      }
+     ],
+     "area": "",
+     "backdrop_url": "http://pic9.iqiyipic.com/image/20241009/84/b2/v_170957933_m_601_m15_260_360.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://pic9.iqiyipic.com/image/20241009/84/b2/v_170957933_m_601_m15_260_360.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "5764",
+     "lang": "",
+     "remarks": "HD",
+     "site_id": 20,
+     "site_key": "___14",
+     "site_name": "🍊橘猫┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球2",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.zuoyebang.cc/zyb_2cbad30d0e64790f41c019d9228248a8.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.zuoyebang.cc/zyb_2cbad30d0e64790f41c019d9228248a8.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "551033",
+     "lang": "",
+     "remarks": "正片",
+     "site_id": 20,
+     "site_key": "___14",
+     "site_name": "🍊橘猫┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球2:再次冒险",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://111.170.36.132:1122/cache/897a5166443f74c7afc437d5e865312f.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://111.170.36.132:1122/cache/897a5166443f74c7afc437d5e865312f.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "510574",
+     "lang": "",
+     "remarks": "",
+     "site_id": 20,
+     "site_key": "___14",
+     "site_name": "🍊橘猫┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球超前观影报道",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://dbzy5.com/upload/vod/20250109-5/3336693c3a62cab94fff81b3242d2bc5.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://dbzy5.com/upload/vod/20250109-5/3336693c3a62cab94fff81b3242d2bc5.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "531682",
+     "lang": "",
+     "remarks": "正片",
+     "site_id": 20,
+     "site_key": "___14",
+     "site_name": "🍊橘猫┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球2再次冒险",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://0img.hitv.com/preview/sp_images/2020/11/24/20201124104017697.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://0img.hitv.com/preview/sp_images/2020/11/24/20201124104017697.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "609508",
+     "lang": "",
+     "remarks": "4K",
+     "site_id": 20,
+     "site_key": "___14",
+     "site_name": "🍊橘猫┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球飞跃2020特别版",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/video/2024/11/28/46ffd59cefd3d7c6c0a52027d110ba08.JPG",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/video/2024/11/28/46ffd59cefd3d7c6c0a52027d110ba08.JPG",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "565898",
+     "lang": "",
+     "remarks": "HD国语中英双字",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球2：再次冒险",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/shortImg/10646/827791e0032666c44f55b2dc5d0aaa1f.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/shortImg/10646/827791e0032666c44f55b2dc5d0aaa1f.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "10646",
+     "lang": "",
+     "remarks": "第52集",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球之大夏战狼",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/shortVideo/31177/c337032b60a1d1f3190debe68a1ea174.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/shortVideo/31177/c337032b60a1d1f3190debe68a1ea174.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "31177",
+     "lang": "",
+     "remarks": "第40集",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪爷爷",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/shortImg/10476/ab952bb41d5a3416529326a6db575a5d.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/shortImg/10476/ab952bb41d5a3416529326a6db575a5d.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "10476",
+     "lang": "",
+     "remarks": "第80集",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪星球",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/video/2019/04/01/15540960832605.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/video/2019/04/01/15540960832605.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "13220",
+     "lang": "",
+     "remarks": "中字1024分辨率",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "地球",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/video/2019/04/01/15541160272998.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/video/2019/04/01/15541160272998.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "515188",
+     "lang": "",
+     "remarks": "BD中英双字",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪狗",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/video/2019/04/01/15541187941624.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/video/2019/04/01/15541187941624.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "34448",
+     "lang": "",
+     "remarks": "HD国语中字",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "肥猫流浪记",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/video/2022/12/05/aada021c254c09b62cb086c611325711.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/video/2022/12/05/aada021c254c09b62cb086c611325711.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "559538",
+     "lang": "",
+     "remarks": "BD日语中字",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪之月",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/video/2020/04/13/05d553ef9741f63fe0b293d5c760c246.JPG",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/video/2020/04/13/05d553ef9741f63fe0b293d5c760c246.JPG",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "552996",
+     "lang": "",
+     "remarks": "第10集",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪女王",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/video/2019/04/01/15540959653659.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/video/2019/04/01/15540959653659.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "12895",
+     "lang": "",
+     "remarks": "中英双字1024分辨率",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "恐怖流浪公园",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/video/2023/05/05/93d7c500d8c969d4192f67e6216a1456.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/video/2023/05/05/93d7c500d8c969d4192f67e6216a1456.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "560781",
+     "lang": "",
+     "remarks": "BD中英双字",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪者",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/shortVideo/51033/93c996c1bed45ec7c14fdbe945b01878.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/shortVideo/51033/93c996c1bed45ec7c14fdbe945b01878.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "51033",
+     "lang": "",
+     "remarks": "第30集",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪的人生",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/video/2019/04/01/15540976489390.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/video/2019/04/01/15540976489390.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "16954",
+     "lang": "",
+     "remarks": "第01集",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "鸟瞰地球",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/video/2019/04/02/15541698758918.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/video/2019/04/02/15541698758918.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "105201",
+     "lang": "",
+     "remarks": "死亡谷",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "地球起源",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/video/2019/04/01/15541166528364.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/video/2019/04/01/15541166528364.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "32847",
+     "lang": "",
+     "remarks": "BD中英双字",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "地球2100",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/video/2025/12/01/8fd713d02607d1705582d3b1b8075e9d.jpeg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/video/2025/12/01/8fd713d02607d1705582d3b1b8075e9d.jpeg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "570792",
+     "lang": "",
+     "remarks": "HD中英双字",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "拯救地球",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/video/2024/12/08/4111d0dfc1822f6c2f82369c99b0a951.JPG",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/video/2024/12/08/4111d0dfc1822f6c2f82369c99b0a951.JPG",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "566012",
+     "lang": "",
+     "remarks": "第01集",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "地球之声",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "http://img.cqkgy.com/upload/video/2022/08/15/fe84799631879055bc8ab9c713e5a309.JPG",
+     "category": "",
+     "category_id": "",
+     "cover_url": "http://img.cqkgy.com/upload/video/2022/08/15/fe84799631879055bc8ab9c713e5a309.JPG",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "558479",
+     "lang": "",
+     "remarks": "BD中字",
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "冲出地球",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "中国大陆",
+     "backdrop_url": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/e4/e46d5af15260bc31c3dd88d3742dc2d08e9079e4d764317baaf6a6d70730b2a3.webp",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/e4/e46d5af15260bc31c3dd88d3742dc2d08e9079e4d764317baaf6a6d70730b2a3.webp",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "av_RqxrilsSo2w1htdZ27Z7qBBVP1o2nUO_R2n7Uq1bY1JBjilrQC8Qn9lswQL8qzw_U6mHn81RCd1ecDk",
+     "lang": "",
+     "remarks": "高清",
+     "site_id": 24,
+     "site_key": "___18",
+     "site_name": "🏝皮蛋┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球(特别版)",
+     "year": "2019"
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "中国大陆",
+     "backdrop_url": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/ba/ba909f53feec53f2c88db6cb79e16bfc463c75542caa5e7e270b54514fabe58c.webp",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://gimg0.baidu.com/gimg/app=2001&n=0&g=0n&fmt=webp&src=img.baipiaozhe.com/assets/images/ba/ba909f53feec53f2c88db6cb79e16bfc463c75542caa5e7e270b54514fabe58c.webp",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "av_5DoA-MCluu0cX6bGJgNS7D72JpV3XxIM-Kl1ImMZ1HRs2G_rCcAEohOX26di-2EthGMtRUJg1JscINY",
+     "lang": "",
+     "remarks": "高清",
+     "site_id": 24,
+     "site_key": "___18",
+     "site_name": "🏝皮蛋┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球2:再次冒险",
+     "year": "2024"
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "https://pan.quark.cn/s/455035976eec",
+     "lang": "",
+     "remarks": "2026-12-24 12:11:48",
+     "site_id": 37,
+     "site_key": "YpanSo",
+     "site_name": "🐌盘她┃夸父",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球加长版.mp4",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "https://pan.quark.cn/s/b4b9fdc33478",
+     "lang": "",
+     "remarks": "2026-12-24 12:09:56",
+     "site_id": 37,
+     "site_key": "YpanSo",
+     "site_name": "🐌盘她┃夸父",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "三体",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "https://pan.quark.cn/s/c7627d08fb20",
+     "lang": "",
+     "remarks": "2026-12-24 06:19:37",
+     "site_id": 37,
+     "site_key": "YpanSo",
+     "site_name": "🐌盘她┃夸父",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球飞跃特别.mp4",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "https://pan.quark.cn/s/9a7318546aa8",
+     "lang": "",
+     "remarks": "2026-12-23 12:22:41",
+     "site_id": 37,
+     "site_key": "YpanSo",
+     "site_name": "🐌盘她┃夸父",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球 (2019)",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "https://pan.quark.cn/s/0acb2b10bfce",
+     "lang": "",
+     "remarks": "2026-12-23 12:19:43",
+     "site_id": 37,
+     "site_key": "YpanSo",
+     "site_name": "🐌盘她┃夸父",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "2024.流浪地球2",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "https://pan.quark.cn/s/ab7453bc196c",
+     "lang": "",
+     "remarks": "2026-12-22 12:57:54",
+     "site_id": 37,
+     "site_key": "YpanSo",
+     "site_name": "🐌盘她┃夸父",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "吴京 合集",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "https://pan.quark.cn/s/9cf59a403df1",
+     "lang": "",
+     "remarks": "2026-12-23 00:59:34",
+     "site_id": 37,
+     "site_key": "YpanSo",
+     "site_name": "🐌盘她┃夸父",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "[三体全系列合集][电影+剧集+动漫+综艺+纪录片+广播剧+有声小说+书籍书评+漫画壁纸]",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/1feec50b6d589e048eac405d6ba988ac.png",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "https://pan.quark.cn/s/bfc5f31f2ede",
+     "lang": "",
+     "remarks": "2026-12-22 12:07:54",
+     "site_id": 37,
+     "site_key": "YpanSo",
+     "site_name": "🐌盘她┃夸父",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球系列两部率",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/e4b3624dd3b03848c6f6915d437fea36.png",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/e4b3624dd3b03848c6f6915d437fea36.png",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "https://pan.baidu.com/s/1SMGmwBaSiHHzk3KoyMQZOg?pwd=fkyg",
+     "lang": "",
+     "remarks": "2026-12-05 03:09:07",
+     "site_id": 38,
+     "site_key": "BpanSo",
+     "site_name": "🐞盘他┃嘟嘟",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "电影]《流浪地球》系列合集 4K",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/e4b3624dd3b03848c6f6915d437fea36.png",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/e4b3624dd3b03848c6f6915d437fea36.png",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "https://pan.baidu.com/s/1ZuneCItWxzIsrolQBMbN4Q?pwd=8888",
+     "lang": "",
+     "remarks": "2026-01-14 15:44:20",
+     "site_id": 38,
+     "site_key": "BpanSo",
+     "site_name": "🐞盘他┃嘟嘟",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球 两部全",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/e4b3624dd3b03848c6f6915d437fea36.png",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/e4b3624dd3b03848c6f6915d437fea36.png",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "https://pan.baidu.com/s/1W95LGBcxTeIv0uD-5j2OSQ?pwd=8888",
+     "lang": "",
+     "remarks": "2025-02-15 02:06:06",
+     "site_id": 38,
+     "site_key": "BpanSo",
+     "site_name": "🐞盘他┃嘟嘟",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球1-2部合集_74e479",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/e4b3624dd3b03848c6f6915d437fea36.png",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/e4b3624dd3b03848c6f6915d437fea36.png",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "https://pan.baidu.com/s/1OFS-z_vCKYhfZXvvQa6GNA?pwd=6wa7",
+     "lang": "",
+     "remarks": "2026-01-05 01:37:18",
+     "site_id": 38,
+     "site_key": "BpanSo",
+     "site_name": "🐞盘他┃嘟嘟",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球 (2019) 4K HDR",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/e4b3624dd3b03848c6f6915d437fea36.png",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://img07.sogoucdn.com/v2/thumb/retype_exclude_gif/ext/auto/q/95/crop/xy/ai/t/0/?appid=122&url=https://s1.imagehub.cc/images/2026/05/08/e4b3624dd3b03848c6f6915d437fea36.png",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "https://pan.baidu.com/s/1iKfeYSIAZHh4F26wYWv0fw?pwd=xvxx",
+     "lang": "",
+     "remarks": "2026-08-28 03:36:05",
+     "site_id": 38,
+     "site_key": "BpanSo",
+     "site_name": "🐞盘他┃嘟嘟",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球之大夏战狼(52集)杨桃",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://i1.hdslb.com/bfs/archive/334e473e06ea15827a3c6c2dee99a4ef2684c928.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://i1.hdslb.com/bfs/archive/334e473e06ea15827a3c6c2dee99a4ef2684c928.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "BV1bCU1znEmt@117831689569452",
+     "lang": "",
+     "remarks": "5分鐘",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "用心!《流浪地球3》后期特效会现场【电影流浪地球3】",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://i0.hdslb.com/bfs/archive/48f52b974be63a82b09d60e17a58a198c11331e9.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://i0.hdslb.com/bfs/archive/48f52b974be63a82b09d60e17a58a198c11331e9.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "BV16wU2zME8n@117831756745401",
+     "lang": "",
+     "remarks": "2分鐘",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "探班流浪地球3后期公司【电影流浪地球3】",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://i2.hdslb.com/bfs/archive/13881e24efa713d292da18ac2134c33b15974fd3.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://i2.hdslb.com/bfs/archive/13881e24efa713d292da18ac2134c33b15974fd3.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "BV1DrU1zQENY@117831706412397",
+     "lang": "",
+     "remarks": "5分鐘",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "郭帆导演透露沈腾和杨紫琼一块很有意思【电影流浪地球3】",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://archive.biliimg.com/bfs/archive/2e206f710ba54e9ab7fe612187a76824622a0078.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://archive.biliimg.com/bfs/archive/2e206f710ba54e9ab7fe612187a76824622a0078.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "@19704",
+     "lang": "",
+     "remarks": "",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球编剧教你写剧本，国产科幻顶流IP剧作揭秘",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://i0.hdslb.com/bfs/archive/1d85e33e9388a8d5e270b8b9e4107b3c69a865e6.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://i0.hdslb.com/bfs/archive/1d85e33e9388a8d5e270b8b9e4107b3c69a865e6.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "BV153UyzWEXV@117830548724128",
+     "lang": "",
+     "remarks": "0分鐘",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "绝密“参演”流浪地球3🌏，定妆剧照拍摄流出？",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://i0.hdslb.com/bfs/archive/ada421727db35dd1fc0e9fba81628312cd586661.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://i0.hdslb.com/bfs/archive/ada421727db35dd1fc0e9fba81628312cd586661.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "BV1e9kDz4EjE@117743441413469",
+     "lang": "",
+     "remarks": "119分鐘",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "一口气看完【流浪地球1】",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://i2.hdslb.com/bfs/archive/8136b88bb3a25f6b08dc9eb2b4a759c4ca45f404.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://i2.hdslb.com/bfs/archive/8136b88bb3a25f6b08dc9eb2b4a759c4ca45f404.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "BV1WfU1zgE58@117831857344830",
+     "lang": "",
+     "remarks": "0分鐘",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "《明日方舟：终末地》×流浪地球「回响」合作宣传PV（伪）",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://i1.hdslb.com/bfs/archive/c599988e4dc391a45f70648be68b8e43fb6721c9.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://i1.hdslb.com/bfs/archive/c599988e4dc391a45f70648be68b8e43fb6721c9.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "BV1E6UkzdExz@117829726707011",
+     "lang": "",
+     "remarks": "1分鐘",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "【流浪地球】【Moss之眼】",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://i2.hdslb.com/bfs/archive/561fcc5cb63bf9690f27b58755dcd002ef37be09.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://i2.hdslb.com/bfs/archive/561fcc5cb63bf9690f27b58755dcd002ef37be09.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "BV19HUUzAEhE@117834525056717",
+     "lang": "",
+     "remarks": "1分鐘",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球三",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://i1.hdslb.com/bfs/archive/a9de3117856ee82fb8fed05319519772e0653bd4.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://i1.hdslb.com/bfs/archive/a9de3117856ee82fb8fed05319519772e0653bd4.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "BV1m5USzdEsa@117834004831948",
+     "lang": "",
+     "remarks": "2分鐘",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "电影流浪地球3发布首支片段！3到底要讲啥？",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://i1.hdslb.com/bfs/archive/9d697db4ccbc15aa4a90618e88a424251d886bd4.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://i1.hdslb.com/bfs/archive/9d697db4ccbc15aa4a90618e88a424251d886bd4.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "BV1WMyNzEEvd@117773724353421",
+     "lang": "",
+     "remarks": "1分鐘",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球3即将上映，快来抽取你的地下城居住资格!【Toy】",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://i1.hdslb.com/bfs/archive/533357aaba108b501e3536a31e94c9a2c242f275.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://i1.hdslb.com/bfs/archive/533357aaba108b501e3536a31e94c9a2c242f275.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "BV1EGUUzuEan@117834424260145",
+     "lang": "",
+     "remarks": "5分鐘",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "《流浪地球3》预告",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://i2.hdslb.com/bfs/archive/bd5d01ac24889e7fc2461056c35d8d1994bca262.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://i2.hdslb.com/bfs/archive/bd5d01ac24889e7fc2461056c35d8d1994bca262.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "BV1SoU6zKEa6@117828451571638",
+     "lang": "",
+     "remarks": "1分鐘",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "兄弟们，你们觉得流浪地球3开头的龙标是这个号吗？",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://i1.hdslb.com/bfs/archive/10e45c55d40a4010d52db23a6fa9f09bc20035cd.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://i1.hdslb.com/bfs/archive/10e45c55d40a4010d52db23a6fa9f09bc20035cd.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "BV1cLyTzHEUX@117774546373262",
+     "lang": "",
+     "remarks": "120分鐘",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "【流浪地球1 reaction】 人类不投降，带地球回家，场面好壮观，看得我泪目了……",
+     "year": ""
+    },
+    {
+     "actor": "",
+     "alt_sources": [],
+     "area": "",
+     "backdrop_url": "https://i0.hdslb.com/bfs/archive/0bd35fd266827175a35723c59d303bd2537592cd.jpg",
+     "category": "",
+     "category_id": "",
+     "cover_url": "https://i0.hdslb.com/bfs/archive/0bd35fd266827175a35723c59d303bd2537592cd.jpg",
+     "description": "",
+     "director": "",
+     "is_folder": false,
+     "key": "BV1miUDzhEWZ@117834927704829",
+     "lang": "",
+     "remarks": "8分鐘",
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "title": "流浪地球3预告藏得太深：MOSS也许早就算到了人类的希望",
+     "year": ""
+    }
+   ],
+   "site_status": [
+    {
+     "count": 0,
+     "duration_ms": 415,
+     "message": "Spider 返回了空结果",
+     "site_id": 2,
+     "site_key": "MDrive",
+     "site_name": "🗂我的云盘┃配置",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 0,
+     "duration_ms": 1794,
+     "message": "Spider 返回了空结果",
+     "site_id": 3,
+     "site_key": "__",
+     "site_name": "👽玩偶哥哥┃4K弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 6,
+     "duration_ms": 1455,
+     "message": null,
+     "site_id": 7,
+     "site_key": "AiDj",
+     "site_name": "❤️AI剧┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 0,
+     "duration_ms": 2012,
+     "message": "Spider 返回了空结果",
+     "site_id": 8,
+     "site_key": "seed",
+     "site_name": "💡聚剧┃四盘",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 0,
+     "duration_ms": 2012,
+     "message": null,
+     "site_id": 9,
+     "site_key": "___3",
+     "site_name": "🦊粤迷┃港剧",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 0,
+     "duration_ms": 65,
+     "message": null,
+     "site_id": 10,
+     "site_key": "___4",
+     "site_name": "🐱韩迷┃外剧",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 7,
+     "duration_ms": 6026,
+     "message": null,
+     "site_id": 11,
+     "site_key": "___5",
+     "site_name": "🌞光影┃不卡",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 0,
+     "duration_ms": 7,
+     "message": "Spider 返回了空结果",
+     "site_id": 12,
+     "site_key": "___6",
+     "site_name": "📔厂长┃不卡",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 0,
+     "duration_ms": 6,
+     "message": "Spider 返回了空结果",
+     "site_id": 13,
+     "site_key": "___7",
+     "site_name": "🌟立播┃不卡",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 0,
+     "duration_ms": 6,
+     "message": "Spider 返回了空结果",
+     "site_id": 14,
+     "site_key": "___8",
+     "site_name": "👀瓜子┃不卡",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 0,
+     "duration_ms": 1073,
+     "message": "Spider 返回了空结果",
+     "site_id": 15,
+     "site_key": "___9",
+     "site_name": "🍄比特┃不卡",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 0,
+     "duration_ms": 1072,
+     "message": null,
+     "site_id": 16,
+     "site_key": "___10",
+     "site_name": "🥜花生┃不卡",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 0,
+     "duration_ms": 1073,
+     "message": "Spider 返回了空结果",
+     "site_id": 17,
+     "site_key": "___11",
+     "site_name": "🍓糯米┃秒播",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 0,
+     "duration_ms": 7,
+     "message": "Spider 返回了空结果",
+     "site_id": 18,
+     "site_key": "___12",
+     "site_name": "💮文采┃秒播",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 4,
+     "duration_ms": 2041,
+     "message": null,
+     "site_id": 19,
+     "site_key": "___13",
+     "site_name": "🧀奶酪┃秒播",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 7,
+     "duration_ms": 1878,
+     "message": null,
+     "site_id": 20,
+     "site_key": "___14",
+     "site_name": "🍊橘猫┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 0,
+     "duration_ms": 2012,
+     "message": "Spider 返回了空结果",
+     "site_id": 21,
+     "site_key": "___15",
+     "site_name": "📺热播┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 0,
+     "duration_ms": 3720,
+     "message": null,
+     "site_id": 22,
+     "site_key": "___16",
+     "site_name": "☁️风云┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 20,
+     "duration_ms": 1794,
+     "message": null,
+     "site_id": 23,
+     "site_key": "___17",
+     "site_name": "🥝荐片┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 5,
+     "duration_ms": 1739,
+     "message": null,
+     "site_id": 24,
+     "site_key": "___18",
+     "site_name": "🏝皮蛋┃多线",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 0,
+     "duration_ms": 1455,
+     "message": "Spider 返回了空结果",
+     "site_id": 25,
+     "site_key": "_6V",
+     "site_name": "🧲新6V┃磁力",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 0,
+     "duration_ms": 1455,
+     "message": "Spider 返回了空结果",
+     "site_id": 26,
+     "site_key": "Dm84",
+     "site_name": "🚌巴士┃动漫",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 0,
+     "duration_ms": 2004,
+     "message": null,
+     "site_id": 33,
+     "site_key": "__js",
+     "site_name": "🐯虎牙┃直播",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 0,
+     "duration_ms": 410,
+     "message": null,
+     "site_id": 34,
+     "site_key": "__js_2",
+     "site_name": "🐟斗鱼┃直播",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 0,
+     "duration_ms": 985,
+     "message": "Spider 返回了空结果",
+     "site_id": 35,
+     "site_key": "ZPan",
+     "site_name": "🎈盘搜┃四盘",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 0,
+     "duration_ms": 1073,
+     "message": "Spider 返回了空结果",
+     "site_id": 36,
+     "site_key": "JPan",
+     "site_name": "🦋易搜┃四盘",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 15,
+     "duration_ms": 866,
+     "message": null,
+     "site_id": 37,
+     "site_key": "YpanSo",
+     "site_name": "🐌盘她┃夸父",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 5,
+     "duration_ms": 2490,
+     "message": null,
+     "site_id": 38,
+     "site_key": "BpanSo",
+     "site_name": "🐞盘他┃嘟嘟",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 0,
+     "duration_ms": 424,
+     "message": "Spider 返回了空结果",
+     "site_id": 39,
+     "site_key": "___22",
+     "site_name": "🌶️抠抠┃搜搜",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 0,
+     "duration_ms": 527,
+     "message": "Spider 返回了空结果",
+     "site_id": 40,
+     "site_key": "UC",
+     "site_name": "🌈优汐┃搜搜",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    },
+    {
+     "count": 20,
+     "duration_ms": 649,
+     "message": null,
+     "site_id": 41,
+     "site_key": "Bili",
+     "site_name": "🅱哔哔合集┃弹幕",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "success"
+    },
+    {
+     "count": 0,
+     "duration_ms": 415,
+     "message": "Spider 执行失败[class_not_found]：插件中未找到类 com.github.catvod.spider.XPathGuard",
+     "site_id": 49,
+     "site_key": "cc",
+     "site_name": "请勿信视频中任何广告",
+     "source_id": 1,
+     "source_name": "饭太硬(原始配置)",
+     "status": "error"
+    }
+   ],
+   "success_site_count": 15,
+   "total_deduped": 66,
+   "total_raw": 89
+  },
+  "message": "ok"
+ },
+ "runtime": {
+  "spider_runtime_status (before)": {
+   "code": 0,
+   "data": {
+    "adb_found": true,
+    "adb_path": "D:\\leidian\\LDPlayer14\\adb.exe",
+    "apk_bytes": 381485,
+    "enabled": true,
+    "host": null,
+    "host_port": 17980,
+    "message": "未启动（点击启动将自动拉起模拟器/安装宿主）",
+    "plugins_cached": 0,
+    "reachable": false,
+    "serial": "127.0.0.1:5555"
+   },
+   "message": "ok"
+  },
+  "spider_runtime_start (1319ms)": {
+   "code": 0,
+   "data": {
+    "adb_found": true,
+    "adb_path": "D:\\leidian\\LDPlayer14\\adb.exe",
+    "apk_bytes": 381485,
+    "enabled": true,
+    "host": {
+     "abi": "arm64-v8a,armeabi-v7a,armeabi",
+     "android": "14",
+     "loaded_plugins": 0,
+     "pong": true,
+     "sdk": 34,
+     "spider_instances": 0
+    },
+    "host_port": 17980,
+    "message": "运行中",
+    "plugins_cached": 0,
+    "reachable": true,
+    "serial": "127.0.0.1:5555"
+   },
+   "message": "ok"
+  },
+  "spider_runtime_status (after start, +1334ms)": {
+   "code": 0,
+   "data": {
+    "adb_found": true,
+    "adb_path": "D:\\leidian\\LDPlayer14\\adb.exe",
+    "apk_bytes": 381485,
+    "enabled": true,
+    "host": {
+     "abi": "arm64-v8a,armeabi-v7a,armeabi",
+     "android": "14",
+     "loaded_plugins": 0,
+     "pong": true,
+     "sdk": 34,
+     "spider_instances": 0
+    },
+    "host_port": 17980,
+    "message": "运行中",
+    "plugins_cached": 0,
+    "reachable": true,
+    "serial": "127.0.0.1:5555"
+   },
+   "message": "ok"
+  },
+  "spider_runtime_stop (712ms)": {
+   "code": 0,
+   "data": {
+    "adb_found": true,
+    "adb_path": "D:\\leidian\\LDPlayer14\\adb.exe",
+    "apk_bytes": 381485,
+    "enabled": true,
+    "host": null,
+    "host_port": 17980,
+    "message": "未启动（点击启动将自动拉起模拟器/安装宿主）",
+    "plugins_cached": 1,
+    "reachable": false,
+    "serial": "127.0.0.1:5555"
+   },
+   "message": "ok"
+  },
+  "spider_runtime_status (after stop)": {
+   "code": 0,
+   "data": {
+    "adb_found": true,
+    "adb_path": "D:\\leidian\\LDPlayer14\\adb.exe",
+    "apk_bytes": 381485,
+    "enabled": true,
+    "host": null,
+    "host_port": 17980,
+    "message": "未启动（点击启动将自动拉起模拟器/安装宿主）",
+    "plugins_cached": 1,
+    "reachable": false,
+    "serial": "127.0.0.1:5555"
+   },
+   "message": "ok"
+  },
+  "spider_runtime_start (recover, 1013ms)": {
+   "code": 0,
+   "data": {
+    "adb_found": true,
+    "adb_path": "D:\\leidian\\LDPlayer14\\adb.exe",
+    "apk_bytes": 381485,
+    "enabled": true,
+    "host": {
+     "abi": "arm64-v8a,armeabi-v7a,armeabi",
+     "android": "14",
+     "loaded_plugins": 0,
+     "pong": true,
+     "sdk": 34,
+     "spider_instances": 0
+    },
+    "host_port": 17980,
+    "message": "运行中",
+    "plugins_cached": 1,
+    "reachable": true,
+    "serial": "127.0.0.1:5555"
+   },
+   "message": "ok"
+  },
+  "spider_runtime_status (after recover)": {
+   "code": 0,
+   "data": {
+    "adb_found": true,
+    "adb_path": "D:\\leidian\\LDPlayer14\\adb.exe",
+    "apk_bytes": 381485,
+    "enabled": true,
+    "host": {
+     "abi": "arm64-v8a,armeabi-v7a,armeabi",
+     "android": "14",
+     "loaded_plugins": 0,
+     "pong": true,
+     "sdk": 34,
+     "spider_instances": 0
+    },
+    "host_port": 17980,
+    "message": "运行中",
+    "plugins_cached": 1,
+    "reachable": true,
+    "serial": "127.0.0.1:5555"
+   },
+   "message": "ok"
+  },
+  "spider_runtime_restart (1713ms)": {
+   "code": 0,
+   "data": {
+    "adb_found": true,
+    "adb_path": "D:\\leidian\\LDPlayer14\\adb.exe",
+    "apk_bytes": 381485,
+    "enabled": true,
+    "host": {
+     "abi": "arm64-v8a,armeabi-v7a,armeabi",
+     "android": "14",
+     "loaded_plugins": 0,
+     "pong": true,
+     "sdk": 34,
+     "spider_instances": 0
+    },
+    "host_port": 17980,
+    "message": "运行中",
+    "plugins_cached": 1,
+    "reachable": true,
+    "serial": "127.0.0.1:5555"
+   },
+   "message": "ok"
+  },
+  "spider_runtime_status (after restart)": {
+   "code": 0,
+   "data": {
+    "adb_found": true,
+    "adb_path": "D:\\leidian\\LDPlayer14\\adb.exe",
+    "apk_bytes": 381485,
+    "enabled": true,
+    "host": {
+     "abi": "arm64-v8a,armeabi-v7a,armeabi",
+     "android": "14",
+     "loaded_plugins": 0,
+     "pong": true,
+     "sdk": 34,
+     "spider_instances": 0
+    },
+    "host_port": 17980,
+    "message": "运行中",
+    "plugins_cached": 1,
+    "reachable": true,
+    "serial": "127.0.0.1:5555"
+   },
+   "message": "ok"
+  }
+ }
+}

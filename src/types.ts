@@ -28,6 +28,9 @@ export interface SiteView {
   searchable: boolean;
   filterable: boolean;
   headers_json: string;
+  ext?: string;
+  jar?: string;
+  spider?: string;
   android_only_fields_ignored: boolean;
   available: boolean;
   unavailable_reason?: string | null;
@@ -86,6 +89,8 @@ export interface MediaItem {
   director: string;
   description: string;
   alt_sources: SiteRef[];
+  /** TVBox `vod_tag: folder/cover`: clicking opens a sub-category instead of a detail page. */
+  is_folder?: boolean;
 }
 
 export interface Page<T> {
@@ -393,4 +398,20 @@ export interface ConfirmOptions {
   confirmText?: string;
   cancelText?: string;
   danger?: boolean;
+}
+
+export interface SpiderRuntimeStatus {
+  enabled: boolean;
+  reachable: boolean;
+  host_port: number;
+  /** Built-in runtime kind, e.g. "guard-jvm" (embedded JVM; no emulator required). */
+  runtime?: string;
+  java_path?: string | null;
+  runtime_dir?: string | null;
+  runtime_installed?: boolean;
+  runtime_size_mb?: number;
+  bundle_size_mb?: number;
+  plugins_cached: number;
+  host: Record<string, unknown> | null;
+  message: string;
 }

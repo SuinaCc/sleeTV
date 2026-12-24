@@ -734,6 +734,12 @@ html[data-reduce-motion='true'] .hero-media {
   flex: none;
   width: 170px;
 }
+/* `.poster-card` declares `width: 100%` later with the same specificity, so the
+   shelf width has to be re-asserted with a higher-specificity selector. */
+.shelf-track > .poster-card {
+  flex: none;
+  width: 170px;
+}
 .shelf-track > .wide-card {
   width: 286px;
 }

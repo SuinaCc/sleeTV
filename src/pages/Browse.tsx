@@ -139,9 +139,16 @@ export function Browse({ siteId, categoryId, categoryName }: { siteId: number; c
   );
   const titleText = site?.name ?? '浏览';
   const catTitle =
-    activeCatObj?.name ?? (activeCat && activeCat === categoryId ? categoryName ?? '' : '') ?? '';
+    activeCatObj?.name ??
+    (activeCat && activeCat === categoryId ? categoryName ?? '' : '') ??
+    (activeCat && !activeCatObj ? '文件夹' : '');
 
   const openDetail = (item: MediaItem) => {
+    if (item.is_folder) {
+      // TVBox folder card: treat its id as a sub-category of the same site.
+      if (item.key !== activeCat) setActiveCat(item.key);
+      return;
+    }
     navigate({ name: 'detail', siteId: item.site_id, itemKey: item.key, item });
   };
 
@@ -163,11 +170,12 @@ export function Browse({ siteId, categoryId, categoryName }: { siteId: number; c
         <div className="page-head-actions">
           <Segmented
             ariaLabel="视图模式"
+            compact
             value={view}
             onChange={(v) => void setSetting('view_mode', v)}
             options={[
-              { value: 'poster', label: <><LayoutGrid size={15} style={{ verticalAlign: -2, marginRight: 5 }} />海报</> },
-              { value: 'list', label: <><List size={15} style={{ verticalAlign: -2, marginRight: 5 }} />列表</> },
+              { value: 'poster', title: '海报视图', label: <LayoutGrid size={17} aria-hidden="true" /> },
+              { value: 'list', title: '列表视图', label: <List size={17} aria-hidden="true" /> },
             ]}
           />
           <button

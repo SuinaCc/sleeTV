@@ -4,8 +4,10 @@ use crate::db;
 use crate::error::{codes, normalize_result, AppResult, IpcError, Resp};
 use crate::media;
 use crate::model::*;
+use crate::jsruntime;
 use crate::net::{self, Zone};
 use crate::proxy;
+use crate::spider::{self, SiteRuntime};
 use crate::util::*;
 use rusqlite::{params, params_from_iter, OptionalExtension};
 use serde_json::{json, Value};
@@ -122,7 +124,12 @@ async fn load_config_text(core: &Arc<AppCore>, source_type: &str, location: &str
             if meta.len() > 16 * 1024 * 1024 {
                 return Err(IpcError::new(codes::BAD_REQUEST, "配置文件超过 16MB 限制"));
             }
-            std::fs::read_to_string(path).map_err(|e| IpcError::new(codes::BAD_REQUEST, format!("无法读取文件（需为 UTF-8 文本）：{}", e)))
+            // Use the same lossy UTF-8 conversion as the URL path: some TVBox configs are
+            // served as a JPEG/PNG image with a base64 JSON payload appended, so the raw
+            // bytes are not valid UTF-8. `adapters::extract_embedded_base64_json` scans
+            // the text for the payload regardless of the binary prefix.
+            let bytes = std::fs::read(path).map_err(|e| IpcError::new(codes::BAD_REQUEST, format!("无法读取文件：{}", e)))?;
+            Ok(String::from_utf8_lossy(&bytes).into_owned())
         }
         "url" => {
             let ua = net::default_ua(core).await;
@@ -261,7 +268,7 @@ async fn import_source_inner(
             match existing {
                 Some(sid) => {
                     tx.execute(
-                        "UPDATE site SET name = ?1, category_type = 'vod', api_url = ?2, api_type = ?3, searchable = ?4, filterable = ?5, headers_json = ?6, android_only_fields_ignored = ?7, available = ?8, unavailable_reason = ?9, sort_order = ?10 WHERE id = ?11",
+                        "UPDATE site SET name = ?1, category_type = 'vod', api_url = ?2, api_type = ?3, searchable = ?4, filterable = ?5, headers_json = ?6, ext = ?7, jar = ?8, spider = ?9, android_only_fields_ignored = ?10, available = ?11, unavailable_reason = ?12, sort_order = ?13 WHERE id = ?14",
                         params![
                             s.name,
                             s.api_url,
@@ -269,6 +276,9 @@ async fn import_source_inner(
                             s.searchable as i64,
                             s.filterable as i64,
                             s.headers_json,
+                            s.ext,
+                            s.jar,
+                            s.spider,
                             s.android_only_fields_ignored as i64,
                             s.available as i64,
                             s.unavailable_reason,
@@ -280,7 +290,7 @@ async fn import_source_inner(
                 }
                 None => {
                     tx.execute(
-                        "INSERT INTO site (config_source_id, key, name, category_type, api_url, api_type, searchable, filterable, headers_json, android_only_fields_ignored, available, unavailable_reason, enabled, sort_order) VALUES (?1, ?2, ?3, 'vod', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12)",
+                        "INSERT INTO site (config_source_id, key, name, category_type, api_url, api_type, searchable, filterable, headers_json, ext, jar, spider, android_only_fields_ignored, available, unavailable_reason, enabled, sort_order) VALUES (?1, ?2, ?3, 'vod', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 1, ?15)",
                         params![
                             source_id,
                             s.key,
@@ -290,6 +300,9 @@ async fn import_source_inner(
                             s.searchable as i64,
                             s.filterable as i64,
                             s.headers_json,
+                            s.ext,
+                            s.jar,
+                            s.spider,
                             s.android_only_fields_ignored as i64,
                             s.available as i64,
                             s.unavailable_reason,
@@ -674,25 +687,46 @@ pub async fn site_probe(core: CoreState<'_>, id: i64, request_id: Option<String>
             }
         };
         let started = Instant::now();
-        let res = net::site_api_get(&core, &ctx, &[("ac", "list"), ("pg", "1"), ("h", "1")], Duration::from_secs(8)).await;
+        let runtime_kind = match spider::runtime_of(&ctx) {
+            SiteRuntime::Maccms => "maccms",
+            SiteRuntime::JavaSpider => "android_spider",
+            SiteRuntime::JsSpider => "js_spider",
+            SiteRuntime::Unsupported(_) => "unsupported",
+        };
+        let outcome: AppResult<(usize, Option<String>)> = match spider::runtime_of(&ctx) {
+            SiteRuntime::Maccms => {
+                let res = net::site_api_get(&core, &ctx, &[("ac", "list"), ("pg", "1"), ("h", "1")], Duration::from_secs(8)).await;
+                res.and_then(|data| adapters::parse_maccms_categories(&data).map(|c| (c.len(), None)))
+            }
+            SiteRuntime::JavaSpider => match spider::invoke(&core, &ctx, "homeContent", json!([true]), Duration::from_secs(25)).await {
+                Ok(raw) => spider::parse_home(&raw).map(|(c, _)| (c.len(), None)),
+                Err(e) => Err(e),
+            },
+            SiteRuntime::JsSpider => jsruntime::probe(&core, &ctx).await,
+            SiteRuntime::Unsupported(r) => Err(runtime_unsupported_err(&r)),
+        };
         let latency_ms = started.elapsed().as_millis() as i64;
-        match res {
-            Ok(data) => match adapters::parse_maccms_categories(&data) {
-                Ok(_) => {
+        match outcome {
+            Ok((count, detail)) => {
+                {
                     let conn = core.db.lock().unwrap();
                     let _ = conn.execute("UPDATE site SET available = 1, unavailable_reason = NULL WHERE id = ?1", params![id]);
-                    Ok(json!({ "available": true, "latency_ms": latency_ms }))
                 }
-                Err(e) => {
+                let mut v = json!({ "available": true, "latency_ms": latency_ms, "runtime": runtime_kind, "categories": count });
+                if let Some(d) = detail {
+                    v["detail"] = json!(d);
+                }
+                Ok(v)
+            }
+            Err(e) => {
+                // Runtime-dependent failures (emulator off, network blocked, site down) must not
+                // permanently flip the site to unavailable in the database; the config itself is valid.
+                let permanent = runtime_kind == "unsupported" || runtime_kind == "maccms";
+                if permanent {
                     let conn = core.db.lock().unwrap();
                     let _ = conn.execute("UPDATE site SET available = 0, unavailable_reason = ?1 WHERE id = ?2", params![truncate(&e.message, 200), id]);
-                    Ok(json!({ "available": false, "reason": e.message, "latency_ms": latency_ms }))
                 }
-            },
-            Err(e) => {
-                let conn = core.db.lock().unwrap();
-                let _ = conn.execute("UPDATE site SET available = 0, unavailable_reason = ?1 WHERE id = ?2", params![truncate(&e.message, 200), id]);
-                Ok(json!({ "available": false, "reason": e.message, "latency_ms": latency_ms }))
+                Ok(json!({ "available": false, "reason": e.message, "latency_ms": latency_ms, "runtime": runtime_kind }))
             }
         }
     }
@@ -701,7 +735,166 @@ pub async fn site_probe(core: CoreState<'_>, id: i64, request_id: Option<String>
 }
 
 // ---------------------------------------------------------------------------
-// Catalog (Maccms)
+// Unified site data access (Maccms JSON / Android Spider / JS Spider)
+// ---------------------------------------------------------------------------
+
+fn runtime_unsupported_err(reason: &str) -> IpcError {
+    IpcError::new(codes::SITE_UNAVAILABLE, reason.to_string())
+}
+
+async fn spider_categories(core: &Arc<AppCore>, ctx: &SiteCtx) -> AppResult<Vec<Category>> {
+    let raw = spider::invoke(core, ctx, "homeContent", json!([true]), Duration::from_secs(40)).await?;
+    let (cats, _filters) = spider::parse_home(&raw)?;
+    Ok(cats)
+}
+
+/// Fetch a detail for an arbitrary site context (used by the direct path and by
+/// the "推荐片单/标题换源" fallback for `msearch:` cards).
+pub(crate) async fn fetch_detail_for_ctx(core: &Arc<AppCore>, ctx: &SiteCtx, key: &str, title: &str) -> AppResult<Detail> {
+    let fallback = MediaItem {
+        key: key.to_string(),
+        site_id: ctx.site_id,
+        site_key: ctx.site_key.clone(),
+        site_name: ctx.site_name.clone(),
+        source_id: ctx.source_id,
+        source_name: ctx.source_name.clone(),
+        title: if title.is_empty() { key.to_string() } else { title.to_string() },
+        ..Default::default()
+    };
+    match spider::runtime_of(ctx) {
+        SiteRuntime::Maccms => {
+            let data = net::site_api_get(core, ctx, &[("ac", "detail"), ("ids", key)], Duration::from_secs(8)).await?;
+            adapters::parse_maccms_detail(&data, ctx, &fallback)
+        }
+        SiteRuntime::JavaSpider => {
+            let raw = spider::invoke(core, ctx, "detailContent", json!([[key]]), Duration::from_secs(35)).await?;
+            spider::parse_detail(&raw, ctx, &fallback)
+        }
+        SiteRuntime::JsSpider => jsruntime::detail(core, ctx, key, &fallback.title).await,
+        SiteRuntime::Unsupported(r) => Err(runtime_unsupported_err(&r)),
+    }
+}
+
+/// Title-based fallback: search other sites for `title` and return the first
+/// detail that has playable lines. Mirrors TVBox's behaviour for douban-style
+/// recommendation cards (`vod_id` starting with `msearch:` or empty detail).
+async fn detail_fallback_by_title(core: &Arc<AppCore>, current_site: i64, title: &str, rid: &str) -> AppResult<Detail> {
+    let title = title.trim();
+    if title.chars().count() < 1 {
+        return Err(IpcError::new(codes::PARSE_ERROR, "片单卡片缺少片名，无法到其他站点匹配"));
+    }
+    let rid2 = format!("{}_fb", rid);
+    let sr = search_inner(core, None, title.to_string(), 1, 8, rid2).await?;
+    let mut candidates: Vec<(i64, String)> = Vec::new();
+    for it in sr.items.iter() {
+        if it.site_id == current_site || it.is_folder || it.key.trim().is_empty() {
+            continue;
+        }
+        if !candidates.iter().any(|(sid, k)| *sid == it.site_id && k == &it.key) {
+            candidates.push((it.site_id, it.key.clone()));
+        }
+        if candidates.len() >= 6 {
+            break;
+        }
+    }
+    // A candidate whose `detailContent` returns lines may still be unplayable (its
+    // `playerContent` can hand back another site's local proxy URL, require a login, or
+    // time out). Probe the first playable line of each candidate (short timeout) and use
+    // the first one that really resolves; keep the first candidate with lines as the last
+    // resort so the user still sees episode lists when every probe fails.
+    let mut last_resort: Option<Detail> = None;
+    for (site_id, key) in candidates {
+        let target_ctx = {
+            let conn = core.db.lock().unwrap();
+            match db::site_ctx(&conn, site_id) {
+                Some((site, _src, c)) if site.enabled => Some(c),
+                _ => None,
+            }
+        };
+        let Some(tctx) = target_ctx else { continue };
+        let Ok(mut d) = fetch_detail_for_ctx(core, &tctx, &key, title).await else { continue };
+        if d.lines.is_empty() {
+            continue;
+        }
+        // Pin the returned detail to the site/key that actually produced these lines,
+        // so the player resolves `play_resolve` against the fallback site rather than
+        // the card-only site (e.g. DouDou `msearch:` cards -> AiDj / other sites).
+        d.item.site_id = tctx.site_id;
+        d.item.site_key = tctx.site_key.clone();
+        d.item.site_name = tctx.site_name.clone();
+        d.item.source_id = tctx.source_id;
+        d.item.source_name = tctx.source_name.clone();
+        d.item.key = key.clone();
+        let playable = fallback_probe_playable(core, &tctx, &d).await;
+        if playable {
+            return Ok(d);
+        }
+        if last_resort.is_none() {
+            last_resort = Some(d);
+        }
+    }
+    if let Some(d) = last_resort {
+        return Ok(d);
+    }
+    Err(IpcError::new(
+        codes::PLAY_URL_UNKNOWN,
+        format!("推荐片单未找到可播放的《{}》（其他站点无同名可播放资源）", truncate(title, 30)),
+    ))
+}
+
+/// Quick playability probe for a fallback detail: resolves the first line's first episode
+/// through the spider runtime with a short timeout. Any URL that comes back (even a local
+/// proxy placeholder that the runtime can unwrap) counts as playable.
+async fn fallback_probe_playable(core: &Arc<AppCore>, ctx: &SiteCtx, detail: &Detail) -> bool {
+    let deadline = Duration::from_secs(14);
+    for line in detail.lines.iter().take(3) {
+        let Some(ep) = line.episodes.first() else { continue };
+        let id = ep.url.trim();
+        if id.is_empty() {
+            continue;
+        }
+        let fut = async {
+            match spider::runtime_of(ctx) {
+                SiteRuntime::Maccms => {
+                    let u = if id.starts_with("http://") || id.starts_with("https://") {
+                        id.to_string()
+                    } else {
+                        resolve_url(&ctx.api_url, id)
+                    };
+                    Ok(u)
+                }
+                SiteRuntime::JavaSpider => spider::resolve_player(core, ctx, &line.name, id).await.map(|o| o.url),
+                SiteRuntime::JsSpider => jsruntime::player(core, ctx, &line.name, id).await.map(|o| o.url),
+                SiteRuntime::Unsupported(_) => Err(IpcError::new(codes::SITE_UNAVAILABLE, "unsupported")),
+            }
+        };
+        if let Ok(Ok(u)) = tokio::time::timeout(deadline, fut).await {
+            let u = u.trim();
+            if !u.is_empty() && !u.contains("127.0.0.1") && !u.contains("localhost") {
+                return true;
+            }
+            if !u.is_empty() && (u.starts_with("http://127.0.0.1:-1/proxy?") || u.starts_with("http://127.0.0.1:9978/proxy?")) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn msearch_title(key: &str) -> String {
+    let rest = key.trim_start_matches("msearch:");
+    let parts: Vec<&str> = rest.split("###").collect();
+    if parts.len() >= 2 {
+        let t = parts[1].trim();
+        if !t.is_empty() {
+            return t.to_string();
+        }
+    }
+    rest.trim_matches('#').trim().to_string()
+}
+
+// ---------------------------------------------------------------------------
+// Catalog (Maccms JSON / Spider runtimes)
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
@@ -722,11 +915,18 @@ pub async fn catalog_categories(core: CoreState<'_>, site_id: i64, request_id: O
             }
         }
         let ctx = load_ctx(&core, site_id)?;
-        let data = net::site_api_get(&core, &ctx, &[("ac", "list")], Duration::from_secs(8)).await?;
+        let cats = match spider::runtime_of(&ctx) {
+            SiteRuntime::Maccms => {
+                let data = net::site_api_get(&core, &ctx, &[("ac", "list")], Duration::from_secs(8)).await?;
+                adapters::parse_maccms_categories(&data)?
+            }
+            SiteRuntime::JavaSpider => spider_categories(&core, &ctx).await?,
+            SiteRuntime::JsSpider => jsruntime::categories(&core, &ctx).await?,
+            SiteRuntime::Unsupported(r) => return Err(runtime_unsupported_err(&r)),
+        };
         if is_cancelled(&core, &rid) {
             return Err(IpcError::new(codes::CANCELLED, "已取消"));
         }
-        let cats = adapters::parse_maccms_categories(&data)?;
         {
             let mut caches = core.caches.lock().unwrap();
             caches.categories.insert(site_id, (Instant::now(), cats.clone()));
@@ -759,32 +959,60 @@ pub async fn catalog_list(
         let ctx = load_ctx(&core, site_id)?;
         let page_s = page.to_string();
         let size_s = page_size.to_string();
-        let mut qp: Vec<(&str, &str)> = vec![("ac", "list"), ("pg", page_s.as_str()), ("h", size_s.as_str())];
-        if let Some(cid) = category_id.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty() && *s != "0" && *s != "all") {
-            qp.push(("t", cid));
-        }
-        let data = net::site_api_get(&core, &ctx, &qp, Duration::from_secs(8)).await?;
+        let cid_owned = category_id.as_deref().map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && s != "0" && s != "all");
+        let (items, page_count, total, has_more): (Vec<MediaItem>, u32, u64, bool) = match spider::runtime_of(&ctx) {
+            SiteRuntime::Maccms => {
+                let mut qp: Vec<(&str, &str)> = vec![("ac", "list"), ("pg", page_s.as_str()), ("h", size_s.as_str())];
+                if let Some(cid) = cid_owned.as_deref() {
+                    qp.push(("t", cid));
+                }
+                let data = net::site_api_get(&core, &ctx, &qp, Duration::from_secs(8)).await?;
+                let (items, meta) = adapters::parse_maccms_list(&data, &ctx)?;
+                let page_count = if meta.page_count > 0 {
+                    meta.page_count
+                } else if meta.total > 0 {
+                    ((meta.total + page_size as u64 - 1) / page_size as u64).min(u32::MAX as u64) as u32
+                } else if items.len() as u32 >= page_size {
+                    page + 1
+                } else {
+                    page
+                };
+                let has_more = if meta.page_count > 0 { page < meta.page_count } else { items.len() as u32 >= page_size };
+                (items, page_count, meta.total.max(0) as u64, has_more)
+            }
+            SiteRuntime::JavaSpider => {
+                // Without an explicit category, fall back to the first category from homeContent.
+                let tid = match cid_owned.clone() {
+                    Some(c) => c,
+                    None => spider_categories(&core, &ctx).await?.into_iter().find(|c| !c.id.is_empty()).map(|c| c.id).unwrap_or_default(),
+                };
+                let raw = spider::invoke(
+                    &core,
+                    &ctx,
+                    "categoryContent",
+                    json!([tid, page.to_string(), true, {}]),
+                    Duration::from_secs(35),
+                )
+                .await?;
+                let l = spider::parse_list(&raw, &ctx)?;
+                let n = l.items.len() as u32;
+                let pc = l.page_count.unwrap_or(if n >= page_size { page + 1 } else { page });
+                let has_more = l.page_count.map(|p| page < p).unwrap_or(n >= page_size);
+                (l.items, pc, l.total, has_more)
+            }
+            SiteRuntime::JsSpider => jsruntime::list(&core, &ctx, cid_owned.as_deref().unwrap_or(""), page, page_size).await?,
+            SiteRuntime::Unsupported(r) => return Err(runtime_unsupported_err(&r)),
+        };
         if is_cancelled(&core, &rid) {
             return Err(IpcError::new(codes::CANCELLED, "已取消"));
         }
-        let (items, meta) = adapters::parse_maccms_list(&data, &ctx)?;
-        let page_count = if meta.page_count > 0 {
-            meta.page_count
-        } else if meta.total > 0 {
-            ((meta.total + page_size as u64 - 1) / page_size as u64).min(u32::MAX as u64) as u32
-        } else if items.len() as u32 >= page_size {
-            page + 1
-        } else {
-            page
-        };
-        let has_more = if meta.page_count > 0 { page < meta.page_count } else { items.len() as u32 >= page_size };
         core.track(
             "catalog_view",
             "",
             &short_hash(&ctx.site_key),
             json!({ "kind": "list", "page": page, "count": items.len(), "category": category_id.unwrap_or_default().chars().take(16).collect::<String>() }),
         );
-        Ok(Page { items, page, page_size, total: meta.total.max(0), page_count, has_more })
+        Ok(Page { items, page, page_size, total, page_count, has_more })
     }
     .await;
     Ok(normalize_result(result))
@@ -812,21 +1040,26 @@ pub async fn vod_detail(core: CoreState<'_>, site_id: i64, item_key: String, req
             }
         }
         let ctx = load_ctx(&core, site_id)?;
-        let data = net::site_api_get(&core, &ctx, &[("ac", "detail"), ("ids", key.as_str())], Duration::from_secs(8)).await?;
+        let runtime = spider::runtime_of(&ctx);
+        let detail = if key.starts_with("msearch:") && runtime != SiteRuntime::Maccms {
+            // Douban-style recommendation card: title-only, resolve through other sites' search.
+            let title = msearch_title(&key);
+            detail_fallback_by_title(&core, ctx.site_id, &title, &rid).await?
+        } else {
+            let detail = fetch_detail_for_ctx(&core, &ctx, &key, "").await?;
+            if detail.lines.is_empty() && runtime != SiteRuntime::Maccms && !detail.item.title.is_empty() && detail.item.title != "未命名" {
+                let title = detail.item.title.clone();
+                match detail_fallback_by_title(&core, ctx.site_id, &title, &rid).await {
+                    Ok(d) => d,
+                    Err(_) => detail,
+                }
+            } else {
+                detail
+            }
+        };
         if is_cancelled(&core, &rid) {
             return Err(IpcError::new(codes::CANCELLED, "已取消"));
         }
-        let fallback = MediaItem {
-            key: key.clone(),
-            site_id: ctx.site_id,
-            site_key: ctx.site_key.clone(),
-            site_name: ctx.site_name.clone(),
-            source_id: ctx.source_id,
-            source_name: ctx.source_name.clone(),
-            title: key.clone(),
-            ..Default::default()
-        };
-        let detail = adapters::parse_maccms_detail(&data, &ctx, &fallback)?;
         {
             let mut caches = core.caches.lock().unwrap();
             caches.details.insert((site_id, key), (Instant::now(), detail.clone()));
@@ -916,21 +1149,41 @@ async fn search_inner(
             if core2.caches.lock().unwrap().is_cancelled(&rid2) {
                 return (idx, Err(("cancelled".to_string(), String::new())), started.elapsed().as_millis() as i64);
             }
-            let res = net::site_api_get(
-                &core2,
-                &ctx,
-                &[("ac", "detail"), ("wd", kw.as_str()), ("pg", page_s2.as_str()), ("h", size_s2.as_str())],
-                Duration::from_secs(8),
-            )
-            .await;
-            let out = match res {
-                Ok(data) => match adapters::parse_maccms_list(&data, &ctx) {
-                    Ok((items, _meta)) => Ok(items),
-                    Err(e) => {
-                        let st = if e.code == codes::TIMEOUT { "timeout" } else { "error" };
-                        Err((st.to_string(), e.message))
+            let res: AppResult<Vec<MediaItem>> = match spider::runtime_of(&ctx) {
+                SiteRuntime::Maccms => {
+                    let r = net::site_api_get(
+                        &core2,
+                        &ctx,
+                        &[("ac", "detail"), ("wd", kw.as_str()), ("pg", page_s2.as_str()), ("h", size_s2.as_str())],
+                        Duration::from_secs(8),
+                    )
+                    .await;
+                    match r {
+                        Ok(data) => adapters::parse_maccms_list(&data, &ctx).map(|(items, _meta)| items),
+                        Err(e) => Err(e),
                     }
-                },
+                }
+                SiteRuntime::JavaSpider => {
+                    let r = spider::invoke(
+                        &core2,
+                        &ctx,
+                        "searchContent",
+                        json!([kw, false, page_s2]),
+                        Duration::from_secs(25),
+                    )
+                    .await;
+                    match r {
+                        Ok(raw) => spider::parse_list(&raw, &ctx).map(|l| l.items),
+                        // Empty string from searchContent means "no hits", not a failure.
+                        Err(e) if spider::is_empty_result_err(&e) => Ok(Vec::new()),
+                        Err(e) => Err(e),
+                    }
+                }
+                SiteRuntime::JsSpider => jsruntime::search(&core2, &ctx, &kw, page).await,
+                SiteRuntime::Unsupported(r) => Err(runtime_unsupported_err(&r)),
+            };
+            let out = match res {
+                Ok(items) => Ok(items),
                 Err(e) => {
                     let st = if e.code == codes::TIMEOUT { "timeout" } else if e.code == codes::CANCELLED { "cancelled" } else { "error" };
                     Err((st.to_string(), e.message))
@@ -2351,4 +2604,47 @@ pub fn system_diagnostics(core: CoreState<'_>) -> Resp<Diagnostics> {
         })
     })();
     normalize_result(result)
+}
+
+// ---------------------------------------------------------------------------
+// Android Spider Runtime management
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn spider_runtime_status(core: CoreState<'_>) -> Result<Resp<Value>, IpcError> {
+    let core = core.inner().clone();
+    Ok(Resp::ok(crate::spider::runtime_status(&core).await))
+}
+
+#[tauri::command]
+pub async fn spider_runtime_start(core: CoreState<'_>) -> Result<Resp<Value>, IpcError> {
+    let core = core.inner().clone();
+    let result: AppResult<Value> = async {
+        ensure_compliance(&core)?;
+        crate::spider::runtime_start(&core).await
+    }
+    .await;
+    Ok(normalize_result(result))
+}
+
+#[tauri::command]
+pub async fn spider_runtime_stop(core: CoreState<'_>) -> Result<Resp<Value>, IpcError> {
+    let core = core.inner().clone();
+    let result: AppResult<Value> = async {
+        ensure_compliance(&core)?;
+        crate::spider::runtime_stop(&core).await
+    }
+    .await;
+    Ok(normalize_result(result))
+}
+
+#[tauri::command]
+pub async fn spider_runtime_restart(core: CoreState<'_>) -> Result<Resp<Value>, IpcError> {
+    let core = core.inner().clone();
+    let result: AppResult<Value> = async {
+        ensure_compliance(&core)?;
+        crate::spider::runtime_restart(&core).await
+    }
+    .await;
+    Ok(normalize_result(result))
 }

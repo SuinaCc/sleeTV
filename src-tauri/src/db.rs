@@ -30,6 +30,24 @@ pub fn open_db(dir: &Path) -> Result<Connection, String> {
     if !has_col {
         let _ = conn.execute("ALTER TABLE live_source ADD COLUMN config_source_id INTEGER NOT NULL DEFAULT 0", []);
     }
+    // Spider runtime columns on `site` (added in 1.1 for TVBox csp_*/JS sites).
+    for (col, ddl) in [
+        ("ext", "ALTER TABLE site ADD COLUMN ext TEXT NOT NULL DEFAULT ''"),
+        ("jar", "ALTER TABLE site ADD COLUMN jar TEXT NOT NULL DEFAULT ''"),
+        ("spider", "ALTER TABLE site ADD COLUMN spider TEXT NOT NULL DEFAULT ''"),
+    ] {
+        let exists = conn
+            .prepare("PRAGMA table_info(site)")
+            .ok()
+            .and_then(|mut st| {
+                let names: Vec<String> = st.query_map([], |r| r.get::<_, String>(1)).ok()?.flatten().collect();
+                Some(names.iter().any(|n| n == col))
+            })
+            .unwrap_or(true);
+        if !exists {
+            let _ = conn.execute(ddl, []);
+        }
+    }
     seed_external_profiles(&conn).map_err(|e| e.to_string())?;
     Ok(conn)
 }
@@ -62,6 +80,9 @@ CREATE TABLE IF NOT EXISTS site (
   searchable INTEGER NOT NULL DEFAULT 1,
   filterable INTEGER NOT NULL DEFAULT 0,
   headers_json TEXT NOT NULL DEFAULT '{}',
+  ext TEXT NOT NULL DEFAULT '',
+  jar TEXT NOT NULL DEFAULT '',
+  spider TEXT NOT NULL DEFAULT '',
   android_only_fields_ignored INTEGER NOT NULL DEFAULT 0,
   available INTEGER NOT NULL DEFAULT 1,
   unavailable_reason TEXT,
@@ -292,7 +313,7 @@ pub fn get_source(conn: &Connection, id: i64) -> Option<ConfigSourceView> {
     conn.query_row(&sql, params![id], row_to_source).optional().ok().flatten()
 }
 
-pub const SITE_SELECT: &str = "SELECT id, config_source_id, key, name, category_type, api_url, api_type, searchable, filterable, headers_json, android_only_fields_ignored, available, unavailable_reason, enabled, sort_order FROM site";
+pub const SITE_SELECT: &str = "SELECT id, config_source_id, key, name, category_type, api_url, api_type, searchable, filterable, headers_json, ext, jar, spider, android_only_fields_ignored, available, unavailable_reason, enabled, sort_order FROM site";
 
 pub fn row_to_site(r: &Row<'_>) -> rusqlite::Result<SiteView> {
     Ok(SiteView {
@@ -306,6 +327,9 @@ pub fn row_to_site(r: &Row<'_>) -> rusqlite::Result<SiteView> {
         searchable: r.get::<_, i64>("searchable")? != 0,
         filterable: r.get::<_, i64>("filterable")? != 0,
         headers_json: r.get("headers_json")?,
+        ext: r.get("ext").unwrap_or_default(),
+        jar: r.get("jar").unwrap_or_default(),
+        spider: r.get("spider").unwrap_or_default(),
         android_only_fields_ignored: r.get::<_, i64>("android_only_fields_ignored")? != 0,
         available: r.get::<_, i64>("available")? != 0,
         unavailable_reason: r.get("unavailable_reason")?,
@@ -340,6 +364,18 @@ pub fn get_site(conn: &Connection, site_id: i64) -> Option<SiteView> {
     conn.query_row(&sql, params![site_id], |r| row_to_site(r)).optional().ok().flatten()
 }
 
+/// Top-level `spider` declaration of a TVBox config (the shared Guard/CatVod plugin URL).
+pub fn source_spider_of(conn: &Connection, source_id: i64) -> String {
+    let raw: Option<String> = conn
+        .query_row("SELECT raw_json FROM config_source WHERE id = ?1", params![source_id], |r| r.get(0))
+        .optional()
+        .ok()
+        .flatten();
+    raw.and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.get("spider").and_then(|s| s.as_str()).map(|s| s.to_string()))
+        .unwrap_or_default()
+}
+
 pub fn site_ctx(conn: &Connection, site_id: i64) -> Option<(SiteView, ConfigSourceView, crate::adapters::SiteCtx)> {
     let site = get_site(conn, site_id)?;
     let source = get_source(conn, site.config_source_id)?;
@@ -352,6 +388,11 @@ pub fn site_ctx(conn: &Connection, site_id: i64) -> Option<(SiteView, ConfigSour
         source_name: source.name.clone(),
         headers_json: site.headers_json.clone(),
         tls_risk_acknowledged: source.tls_risk_acknowledged,
+        api_type: site.api_type,
+        ext: site.ext.clone(),
+        jar: site.jar.clone(),
+        spider: site.spider.clone(),
+        source_spider: source_spider_of(conn, source.id),
     };
     Some((site, source, ctx))
 }

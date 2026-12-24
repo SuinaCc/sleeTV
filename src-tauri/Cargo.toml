@@ -27,6 +27,11 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 futures-util = "0.3"
 base64 = "0.22"
+flate2 = "1"
+
+[dev-dependencies]
+# `test` enables the mock runtime used by src/e2e.rs (never compiled into release builds).
+tauri = { version = "2", features = ["test"] }
 
 # Faster packaging: parallel codegen without LTO (the old fat-LTO / single
 # codegen-unit settings took ~4.5 min for a clean release build).

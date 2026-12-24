@@ -573,9 +573,14 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
 
     (async () => {
       try {
+        // A detail resolved via title fallback (e.g. DouDou `msearch:` cards) belongs to
+        // another site: resolve playback against the site/key that actually produced the
+        // play lines, not the card-only site the user clicked.
+        const fbItem = detail.item;
+        const useFallbackSite = Boolean(fbItem && fbItem.site_id && fbItem.site_id !== reqItem.site_id);
         const res = await call<PlayResolveResult>('play_resolve', {
-          siteId: reqItem.site_id,
-          itemKey: reqItem.key,
+          siteId: useFallbackSite ? fbItem.site_id : reqItem.site_id,
+          itemKey: useFallbackSite ? fbItem.key : reqItem.key,
           lineIndex: safeLine,
           episodeIndex: safeEp,
           requestId: `play-${seq}`,

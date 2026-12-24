@@ -199,6 +199,8 @@ export function Switch({
 export interface SegmentedOption<T extends string> {
   value: T;
   label: ReactNode;
+  /** Tooltip / accessible name; required when the label omits visible text. */
+  title?: string;
   autofocus?: boolean;
 }
 
@@ -207,20 +209,24 @@ export function Segmented<T extends string>({
   options,
   onChange,
   ariaLabel,
+  compact,
 }: {
   value: T;
   options: SegmentedOption<T>[];
   onChange: (v: T) => void;
   ariaLabel?: string;
+  compact?: boolean;
 }) {
   return (
-    <div className="segmented" role="tablist" aria-label={ariaLabel}>
+    <div className={`segmented${compact ? ' is-compact' : ''}`} role="tablist" aria-label={ariaLabel}>
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           role="tab"
           aria-selected={value === o.value}
+          aria-label={o.title}
+          title={o.title}
           className={value === o.value ? 'is-active' : ''}
           data-focusable
           data-autofocus={o.autofocus ? 'true' : undefined}

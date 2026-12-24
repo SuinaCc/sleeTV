@@ -1,0 +1,24 @@
+[poc] spider.bin size=1407551 sha256=bd553718f71d84114e821ed0ef1928de62524e726c42a6b8871f8b61465634bc
+
+==stage-1 native-library-load==
+[poc] System.load assets/ftyguard_v8.so -> java.lang.UnsatisfiedLinkError: C:\Users\Administrator\AppData\Local\Temp\poc-work\ftyguard_v8.so: %1 不是有效的 Win32 应用程序。
+[poc] System.load assets/ftyguard_v7.so -> java.lang.UnsatisfiedLinkError: C:\Users\Administrator\AppData\Local\Temp\poc-work\ftyguard_v7.so: Can't load this .dll (machine code=0x34) on a AMD 64-bit platform
+
+==stage-2 Init.init(context)==
+[poc] Init.init -> java.lang.reflect.InvocationTargetException: null
+[poc] root cause -> java.lang.UnsatisfiedLinkError: 'java.lang.Object com.github.catvod.spider.DexNative.getLoader(java.lang.Object)'
+
+==stage-3 new DouDouGuard()==
+[poc] new DouDouGuard -> java.lang.reflect.InvocationTargetException: null
+[poc] root cause -> java.lang.UnsatisfiedLinkError: 'java.lang.Object com.github.catvod.spider.DexNative.getSpider(java.lang.Object, java.lang.String)'
+java.lang.UnsatisfiedLinkError: 'java.lang.Object com.github.catvod.spider.DexNative.getSpider(java.lang.Object, java.lang.String)'
+	at com.github.catvod.spider.DexNative.getSpider(Native Method)
+	at com.github.catvod.spider.Init.getSpider(Unknown Source)
+	at com.github.catvod.spider.BaseSpiderGuard.<init>(Unknown Source)
+	at com.github.catvod.spider.DouDouGuard.<init>(Unknown Source)
+	at java.base/jdk.internal.reflect.NativeConstructorAccessorImpl.newInstance0(Native Method)
+	at java.base/jdk.internal.reflect.NativeConstructorAccessorImpl.newInstance(NativeConstructorAccessorImpl.java:77)
+	at java.base/jdk.internal.reflect.DelegatingConstructorAccessorImpl.newInstance(DelegatingConstructorAccessorImpl.java:45)
+	at java.base/java.lang.reflect.Constructor.newInstanceWithCaller(Constructor.java:500)
+	at java.base/java.lang.reflect.Constructor.newInstance(Constructor.java:481)
+	at PocMain.main(PocMain.java:78)

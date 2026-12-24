@@ -28,3 +28,21 @@ Thumbs.db
 /test-results/
 /coverage/
 *.log
+
+# Local release packages & regenerable runtime/PoC artifacts
+/release/
+/guard-runtime/build/
+/guard-runtime/dist/
+/guard-runtime/jre/
+/spikes/guard-emu-poc/work/
+/spikes/guard-emu-poc/lib/
+
+# Signing keys and compiled Android artifacts (never commit keystores)
+*.keystore
+*.apk
+*.apk.idsig
+*.dex
+*.class
+/android-host/build/
+/android-host/libs/
+/.workbuddy/

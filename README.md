@@ -2,7 +2,7 @@
 
 SleeTV 是一个基于 **Rust + Tauri 2 + React + TypeScript** 的 Windows 桌面影视聚合与播放客户端，参考 TVBox 的产品形态，面向能够自行准备合法授权配置源的技术用户。
 
-> **当前状态：项目方案阶段。** 本仓库已交付产品、架构、测试、发布、运维与运营文档，尚未实现应用代码，也未构建或发布安装包。
+> **当前状态：已实现应用代码并完成构建（v1.0.0）。** 已实现 TVBox 配置导入、点播浏览/搜索/详情/播放、本地媒体代理、外部播放器，以及 **Android Spider Runtime**（Android ART 真实运行原始加固 TVBox Spider 插件与 ARM Native 库）与 **JS Spider Runtime**（内置 Node / drpy2）。详见 [饭太硬全量点播源兼容报告](docs/spider-compatibility-report.md)。
 
 ## 功能规划
 
@@ -23,16 +23,24 @@ SleeTV 是一个基于 **Rust + Tauri 2 + React + TypeScript** 的 Windows 桌�
 - **界面**：React、TypeScript、Vite、ArtPlayer、hls.js
 - **数据**：保存在 `%APPDATA%\SleeTV`，无账号、无服务端、不上传观看行为
 
+## Spider 运行时（TVBox 兼容）
+
+- **Android Spider Runtime**：宿主 APK `android-host/sleettv-spider-host.apk`（已内嵌进 EXE）运行在 Android 模拟器/设备（雷电模拟器 LDPlayer14，Android 14）中，通过 `DexClassLoader` 加载原始 TVBox 插件（如加固 `spider.bin`），反射调用 CatVod `Init.init` / `Init.getSpider`，暴露 `127.0.0.1:17980` 本地 JSON-RPC。sleeTV 自动完成 adb 探测、模拟器拉起、APK 安装、端口转发、插件推送与生命周期管理（启动/重启/停止）。
+- **JS Spider Runtime**：内置 `js-runtime/`（drpy2 + cheerio + crypto-js），由本机 Node.js 18+ 执行，无需额外安装。
+- **使用**：导入自己的 TVBox 配置 → 设置 →「Spider 运行时」→ 启动；加固 Guard 站点首次访问有约 1–2 秒解密初始化耗时。首次使用需本机已安装雷电模拟器（或在设置中填写其它 adb 路径/设备序列号）。
+- **实测结果**：饭太硬配置 49 个站点（46 个 Guard 站点 + 3 个 JS 蜘蛛）全部可加载，**27 个源端到端可播**（26 个加固 Guard + 1 个 JS），其余受限源均有明确原因。完整表格、修改代码与复现步骤见 [docs/spider-compatibility-report.md](docs/spider-compatibility-report.md)，测试脚本与结果在 `tests/spider-compat/`。
+
 ## 合规边界
 
 SleeTV 是**空壳客户端**，不内置影视资源或默认配置源，不提供、不代找、不推荐资源地址。用户需自行准备合法授权的配置源。
 
-项目不复制第三方源码或商标，不执行 Android JAR、Python Spider 或第三方 JS 插件，不绕过 DRM 或付费墙。Android 专有采集逻辑与协议需要单独评估和适配。
+项目不复制第三方源码或商标，不绕过 DRM 或付费墙。Android/JS Spider 仅按用户自行导入的配置运行第三方插件，运行在独立宿主进程（模拟器/Node 子进程）中并与主程序隔离；用户应自行确认所使用插件与数据源的合法性。
 
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
+| [饭太硬全量点播源兼容报告](docs/spider-compatibility-report.md) | Android Spider Runtime 实现、全量 49 站点兼容表、打包与使用说明 |
 | [完整交付与实施计划](docs/08-完整交付与实施计划.md) | 总体范围、架构、环境与实施里程碑 |
 | [项目档案](docs/00-项目档案.md) | 技术决策、风险与待确认事项 |
 | [需求与平台选型](docs/01-需求与平台选型.md) | 需求池与兼容边界 |

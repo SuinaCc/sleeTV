@@ -31,6 +31,12 @@ pub struct SiteView {
     pub searchable: bool,
     pub filterable: bool,
     pub headers_json: String,
+    #[serde(default)]
+    pub ext: String,
+    #[serde(default)]
+    pub jar: String,
+    #[serde(default)]
+    pub spider: String,
     pub android_only_fields_ignored: bool,
     pub available: bool,
     pub unavailable_reason: Option<String>,
@@ -95,6 +101,9 @@ pub struct MediaItem {
     pub description: String,
     #[serde(default)]
     pub alt_sources: Vec<SiteRef>,
+    /// True when the TVBox site returned `vod_tag: folder` / `cover` (click opens a sub-category).
+    #[serde(default)]
+    pub is_folder: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

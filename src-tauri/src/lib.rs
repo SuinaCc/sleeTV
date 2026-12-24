@@ -1,12 +1,16 @@
 mod adapters;
 mod commands;
 mod core;
+#[cfg(test)]
+mod e2e;
 mod db;
+mod jsruntime;
 mod error;
 mod media;
 mod model;
 mod net;
 mod proxy;
+mod spider;
 mod util;
 
 use core::AppCore;
@@ -105,6 +109,10 @@ pub fn run() {
             commands::telemetry_export,
             commands::telemetry_track,
             commands::system_diagnostics,
+            commands::spider_runtime_status,
+            commands::spider_runtime_start,
+            commands::spider_runtime_stop,
+            commands::spider_runtime_restart,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SleeTV");

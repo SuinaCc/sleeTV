@@ -1411,7 +1411,8 @@ html[data-perf='true'] .detail-ambient-img {
   }
 }
 @media (max-width: 1020px) {
-  .shelf-track > * {
+  .shelf-track > *,
+  .shelf-track > .poster-card {
     width: 150px;
   }
   .live-layout {

@@ -282,6 +282,9 @@ async fn handle_connection(mut stream: TcpStream, core: Arc<AppCore>) -> std::io
     } else if let Some(sid) = path.strip_prefix("/stream/") {
         let sid = sid.to_string();
         let token = params.get("token").cloned().unwrap_or_default();
+        // `query_map` already percent-decodes once (form_urlencoded), so this is the final
+        // target URL. Decoding a second time would corrupt signed URLs that contain
+        // percent-escapes (e.g. `%2B`, `%7C`, `%3D`) and make CDNs answer 403.
         let encoded_target = params.get("u").cloned().unwrap_or_default();
         let session = {
             let mut sessions = core.proxy.sessions.lock().unwrap();
@@ -303,9 +306,10 @@ async fn handle_connection(mut stream: TcpStream, core: Arc<AppCore>) -> std::io
         if token != session.token {
             return write_text(&mut stream, 403, "invalid proxy token").await;
         }
-        let Some(target_url) = percent_decode(&encoded_target) else {
+        let target_url = encoded_target;
+        if target_url.is_empty() || !(target_url.starts_with("http://") || target_url.starts_with("https://")) {
             return write_text(&mut stream, 400, "bad url").await;
-        };
+        }
         if let Err(e) = net::authorize_url(&core, &target_url, Zone::MediaPlayback).await {
             return write_text(&mut stream, 403, &e.message).await;
         }

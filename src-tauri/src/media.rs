@@ -3,8 +3,10 @@ use crate::core::AppCore;
 use crate::db;
 use crate::error::{codes, AppResult, IpcError};
 use crate::model::*;
+use crate::jsruntime;
 use crate::net::{self, Zone};
 use crate::proxy;
+use crate::spider::{self, SiteRuntime};
 use crate::util::*;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde_json::{json, Value};
@@ -57,18 +59,7 @@ pub async fn play_resolve(
                 if key.is_empty() {
                     return Err(IpcError::new(codes::INVALID_PARAM, "缺少影片标识"));
                 }
-                let data = net::site_api_get(core, &ctx, &[("ac", "detail"), ("ids", key.as_str())], Duration::from_secs(8)).await?;
-                let fallback = MediaItem {
-                    key: key.clone(),
-                    site_id: ctx.site_id,
-                    site_key: ctx.site_key.clone(),
-                    site_name: ctx.site_name.clone(),
-                    source_id: ctx.source_id,
-                    source_name: ctx.source_name.clone(),
-                    title: key.clone(),
-                    ..Default::default()
-                };
-                let d = adapters::parse_maccms_detail(&data, &ctx, &fallback)?;
+                let d = crate::commands::fetch_detail_for_ctx(core, &ctx, &key, "").await?;
                 let mut caches = core.caches.lock().unwrap();
                 caches.details.insert((site_id, key), (Instant::now(), d.clone()));
                 d
@@ -80,7 +71,65 @@ pub async fn play_resolve(
     if line_count == 0 {
         return Err(IpcError::new(codes::PLAY_URL_UNKNOWN, "该影片没有可用的播放线路"));
     }
-    let li = if line_index < line_count { line_index } else { 0 };
+    let li0 = if line_index < line_count { line_index } else { 0 };
+
+    // Some spiders expose a placeholder line first whose `playerContent` never yields a URL
+    // (e.g. AppTTGuard's line "播放" returns "{}" after 30s, while its "bf"/"ff"/"lz" lines
+    // return real m3u8 links instantly). Try the requested line first; only when it fails to
+    // produce a playable URL, fall back to the following distinct lines. Lines whose episode
+    // URL is identical to one already tried are skipped so login-gated sources do not double
+    // their timeout.
+    let runtime = spider::runtime_of(&ctx);
+    let max_tries = if runtime == SiteRuntime::Maccms { 1 } else { 4.min(line_count) };
+    let mut tried_ep_urls: Vec<String> = Vec::new();
+    let mut first_err: Option<IpcError> = None;
+    let mut attempt: Option<(usize, AppResult<PlayResolveResult>)> = None;
+    for step in 0..max_tries {
+        let li = (li0 + step) % line_count;
+        let line = &detail.lines[li];
+        if line.episodes.is_empty() {
+            continue;
+        }
+        let ei = if episode_index < line.episodes.len() { episode_index } else { 0 };
+        let raw_url = line.episodes[ei].url.trim().to_string();
+        if raw_url.is_empty() {
+            continue;
+        }
+        // Only dedupe spider lines (a Maccms entry URL is the media URL itself).
+        if runtime != SiteRuntime::Maccms && tried_ep_urls.iter().any(|u| u == &raw_url) {
+            continue;
+        }
+        tried_ep_urls.push(raw_url.clone());
+        let res = play_resolve_on_line(core, &ctx, &detail, li, episode_index).await;
+        match res {
+            Ok(r) => {
+                attempt = Some((li, Ok(r)));
+                break;
+            }
+            Err(e) => {
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+            }
+        }
+    }
+    let (_, result) = match attempt {
+        Some((li, Ok(r))) => (li, r),
+        Some((_, Err(e))) => return Err(e),
+        None => return Err(first_err.unwrap_or_else(|| IpcError::new(codes::PLAY_URL_UNKNOWN, "该线路没有可播放的剧集"))),
+    };
+    Ok(result)
+}
+
+/// Resolves one concrete line/episode of an already-loaded detail into a player-ready result.
+async fn play_resolve_on_line(
+    core: &Arc<AppCore>,
+    ctx: &crate::adapters::SiteCtx,
+    detail: &Detail,
+    li: usize,
+    episode_index: usize,
+) -> AppResult<PlayResolveResult> {
+    let line_count = detail.lines.len();
     let line = &detail.lines[li];
     let episode_count = line.episodes.len();
     if episode_count == 0 {
@@ -92,10 +141,30 @@ pub async fn play_resolve(
     if raw_url.is_empty() {
         return Err(IpcError::new(codes::PLAY_URL_UNKNOWN, "播放地址为空"));
     }
-    let resolved = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
-        raw_url.clone()
+    let runtime = spider::runtime_of(ctx);
+    let (resolved, spider_headers): (String, Vec<(String, String)>) = match runtime {
+        SiteRuntime::Maccms => {
+            let u = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+                raw_url.clone()
+            } else {
+                resolve_url(&ctx.api_url, &raw_url)
+            };
+            (u, Vec::new())
+        }
+        SiteRuntime::JavaSpider => {
+            let out = spider::resolve_player(core, ctx, &line.name, &raw_url).await?;
+            (out.url, out.headers)
+        }
+        SiteRuntime::JsSpider => {
+            let out = jsruntime::player(core, ctx, &line.name, &raw_url).await?;
+            (out.url, out.headers)
+        }
+        SiteRuntime::Unsupported(r) => return Err(IpcError::new(codes::SITE_UNAVAILABLE, r.clone())),
+    };
+    let resolved = if resolved.starts_with("http://") || resolved.starts_with("https://") {
+        resolved
     } else {
-        resolve_url(&ctx.api_url, &raw_url)
+        resolve_url(&ctx.api_url, &resolved)
     };
     let kind = guess_kind(&resolved);
     let base = PlayResolveResult {
@@ -114,7 +183,16 @@ pub async fn play_resolve(
         return Ok(base);
     }
 
-    let headers = adapters::parse_site_headers(&ctx.headers_json);
+    // Spider-supplied headers (e.g. Referer / User-Agent from the playing page) take
+    // precedence over the static site headers.
+    let mut headers = adapters::parse_site_headers(&ctx.headers_json);
+    for (k, v) in spider_headers {
+        if let Some(pos) = headers.iter().position(|(hk, _)| hk.eq_ignore_ascii_case(&k)) {
+            headers[pos].1 = v;
+        } else {
+            headers.push((k, v));
+        }
+    }
     let ua = net::default_ua(core).await;
     let opened = proxy::open_proxy_session(core, &resolved, headers, ua, ctx.tls_risk_acknowledged, 6 * 3600, false).await?;
     Ok(PlayResolveResult {

@@ -29,6 +29,7 @@ import type {
   Diagnostics,
   ExternalPlayerProfile,
   PosterPurgeResult,
+  SpiderRuntimeStatus,
   TrustedTarget,
 } from '../types';
 
@@ -411,6 +412,40 @@ export function Settings() {
     }
   }, []);
 
+  // ----- Guard Spider Runtime (built-in JVM sidecar) -----
+  const [runtime, setRuntime] = useState<SpiderRuntimeStatus | null>(null);
+  const [runtimeBusy, setRuntimeBusy] = useState<string | null>(null);
+  const loadRuntime = useCallback(async () => {
+    try {
+      const st = await call<SpiderRuntimeStatus>('spider_runtime_status');
+      if (mountedRef.current) setRuntime(st);
+    } catch (e) {
+      if (mountedRef.current) toast(errorMessage(e), 'error');
+    }
+  }, [toast]);
+  useEffect(() => {
+    void loadRuntime();
+    const t = window.setInterval(() => void loadRuntime(), 15000);
+    return () => window.clearInterval(t);
+  }, [loadRuntime]);
+  const runtimeAction = async (name: 'start' | 'stop' | 'restart' | 'refresh') => {
+    if (runtimeBusy) return;
+    if (name === 'refresh') {
+      await loadRuntime();
+      return;
+    }
+    setRuntimeBusy(name);
+    try {
+      const st = await call<SpiderRuntimeStatus>(`spider_runtime_${name}`);
+      if (mountedRef.current) setRuntime(st);
+      toast(st.reachable ? 'Guard Spider 运行时已就绪' : st.message || '操作完成', st.reachable ? 'success' : 'info');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+      await loadRuntime();
+    } finally {
+      if (mountedRef.current) setRuntimeBusy(null);
+    }
+  };
   // ----- cache purge -----
   const [purging, setPurging] = useState(false);
   const purgeCache = async (olderThanDays?: number) => {
@@ -632,6 +667,74 @@ export function Settings() {
                   { value: 'list', label: '列表' },
                 ]}
               />
+            </div>
+          </div>
+        </section>
+
+        {/* ---------------- Spider runtime ---------------- */}
+        <section className="settings-section">
+          <div className="settings-section-head">
+            <Activity size={18} />
+            Spider 运行时（TVBox 加固插件 / JS 蜘蛛）
+          </div>
+
+          <div className="setting-row">
+            <div className="setting-text">
+              <div className="setting-label">
+                内置 Guard Runtime · {runtime?.reachable ? '运行中' : runtime?.enabled === false ? '已关闭' : '未运行'}
+              </div>
+              <div className="setting-desc">
+                {runtime?.message ?? '正在检测 Spider 运行时…'}
+                {runtime ? ` · 端口 ${runtime.host_port} · 已缓存插件 ${runtime.plugins_cached} 个` : ''}
+              </div>
+              {runtime && (
+                <div className="setting-desc" style={{ marginTop: 4 }}>
+                  运行库：
+                  {runtime.runtime_installed
+                    ? `${runtime.java_path ?? '已安装'}（占用约 ${runtime.runtime_size_mb ?? 0} MB）`
+                    : `首次启动自动解压（约 ${runtime.bundle_size_mb ?? 44} MB 内置包）`}
+                </div>
+              )}
+            </div>
+            <div className="setting-control" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                data-focusable
+                disabled={!!runtimeBusy}
+                onClick={() => void runtimeAction('start')}
+              >
+                {runtimeBusy === 'start' ? '启动中…' : '启动'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft"
+                data-focusable
+                disabled={!!runtimeBusy}
+                onClick={() => void runtimeAction('restart')}
+              >
+                {runtimeBusy === 'restart' ? '重启中…' : '重启'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft"
+                data-focusable
+                disabled={!!runtimeBusy}
+                onClick={() => void runtimeAction('stop')}
+              >
+                {runtimeBusy === 'stop' ? '停止中…' : '停止'}
+              </button>
+            </div>
+          </div>
+
+          <div className="setting-row">
+            <div className="setting-text">
+              <div className="setting-label">无需模拟器 / 第三方软件</div>
+              <div className="setting-desc">
+                加固 Guard Spider（csp_*Guard 加密 Dex + ARM 原生解密器）由应用内置的轻量 Guard Runtime 直接运行：
+                本机 JVM 侧车进程 + Unicorn 模拟解密，不需要安装雷电 / 夜神等安卓模拟器，也不会启动安卓桌面。
+                普通 JSON 接口和 JS 蜘蛛不使用该运行库。
+              </div>
             </div>
           </div>
         </section>

@@ -363,6 +363,12 @@
   min-height: 30px;
   margin-bottom: 14px;
 }
+.search-recent-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+  flex: none;
+  margin-right: 4px;
+}
 .status-chip {
   display: inline-flex;
   align-items: center;

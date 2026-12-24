@@ -7,6 +7,29 @@ import { useStore } from '../store';
 import type { MediaItem, SearchChunkEvent, SearchResult, SiteSearchStatus } from '../types';
 
 const PAGE_SIZE = 40;
+const RECENT_KEY = 'sleetv:recent-searches';
+const RECENT_LIMIT = 8;
+
+function readRecent(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) return parsed.filter((x): x is string => typeof x === 'string').slice(0, RECENT_LIMIT);
+    }
+  } catch {
+    /* ignore */
+  }
+  return [];
+}
+
+function persistRecent(keywords: string[]) {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(keywords.slice(0, RECENT_LIMIT)));
+  } catch {
+    /* ignore */
+  }
+}
 
 function statusToChunk(rid: string, s: SiteSearchStatus): SearchChunkEvent {
   return {
@@ -47,6 +70,7 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [recent, setRecent] = useState<string[]>(readRecent);
 
   const ridRef = useRef<string>('');
   const searchingRef = useRef(false);
@@ -130,6 +154,13 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
         const merged = [...prev.items, ...res.items.filter((i) => !seen.has(`${i.site_id}:${i.key}`))];
         return { ...prev, ...res, items: merged };
       });
+      if (!append) {
+        setRecent((prev) => {
+          const next = [kw, ...prev.filter((k) => k !== kw)].slice(0, RECENT_LIMIT);
+          persistRecent(next);
+          return next;
+        });
+      }
       setPage(pageNum);
     } catch (e) {
       if (rid !== ridRef.current) return;
@@ -252,6 +283,26 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
           搜索
         </button>
       </form>
+
+      {recent.length > 0 && !submitted && (
+        <div className="chips-scroll" aria-label="最近搜索">
+          <span className="search-recent-label">最近搜索</span>
+          {recent.map((k) => (
+            <button
+              key={k}
+              type="button"
+              className="chip-btn"
+              data-focusable
+              onClick={() => {
+                setKeyword(k);
+                void runSearch(k, siteKey, 1, false);
+              }}
+            >
+              {k}
+            </button>
+          ))}
+        </div>
+      )}
 
       {(searching || chunkList.length > 0) && submitted && (
         <div className="search-status" aria-live="polite">

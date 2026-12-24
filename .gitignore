@@ -29,6 +29,9 @@ Thumbs.db
 /coverage/
 *.log
 
+# Local planning attachments
+/.plan/
+
 # Local release packages & regenerable runtime/PoC artifacts
 /release/
 /guard-runtime/build/

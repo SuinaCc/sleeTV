@@ -10,8 +10,10 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -108,6 +110,9 @@ public final class GuardHost {
                     System.err.println("[guard-host] unknown arg: " + args[i]);
             }
         }
+        // Android exposes AES/.../PKCS7Padding through its bundled crypto providers;
+        // desktop JCE only ships PKCS5Padding. Install the alias before any spider runs.
+        Pkcs7CompatProvider.install();
         final String tk = token;
         final GuardHost host = new GuardHost(new File(cache));
         final AtomicBoolean running = new AtomicBoolean(true);
@@ -412,6 +417,7 @@ public final class GuardHost {
         String ext = req.optString("ext", "");
         String jarId = req.optString("jarId", "");
         String method = req.optString("method", "");
+        String panJson = req.optString("pan", "");
         JSONArray args = req.optJSONArray("args");
         if (args == null) args = new JSONArray();
         if (method.isEmpty()) throw new HostError("bad_request", "缺少 method");
@@ -420,7 +426,7 @@ public final class GuardHost {
         synchronized (instanceKey.intern()) {
             Object spider = spiders.get(instanceKey);
             if (spider == null || "init".equals(method)) {
-                spider = ensureInstance(instanceKey, api, ext, jarId);
+                spider = ensureInstance(instanceKey, api, ext, jarId, panJson);
                 if ("init".equals(method)) {
                     JSONObject out = new JSONObject();
                     out.put("initialized", true);
@@ -450,7 +456,7 @@ public final class GuardHost {
         }
     }
 
-    private Object ensureInstance(String key, String api, String ext, String jarId) throws Throwable {
+    private Object ensureInstance(String key, String api, String ext, String jarId, String panJson) throws Throwable {
         String clsName = resolveClassName(api);
         String loaderKey = jarId.isEmpty() ? defaultJarId() : jarId;
         LoaderInfo info = plugins.get(loaderKey);
@@ -467,6 +473,12 @@ public final class GuardHost {
                 throw new HostError("plugin_not_loaded", "无法重新加载插件: " + e);
             }
         }
+        // TVBox plugins probe a local proxy app on 127.0.0.1:9978..9999 before building
+        // placeholder URLs (ProxyOrigin.Gc), logging a stack trace for every refused port
+        // and adding ~1-2s latency per cloud-drive resolve. SleeTV unwraps the placeholder
+        // itself and proxies playback in Rust, so pin the sentinel port >= 9978 to skip
+        // the scan (any placeholder port is accepted by unwrap_player_result).
+        tunePluginRuntime(info.loader);
         Class<?> cls;
         try {
             cls = loadSpiderClass(info.loader, clsName);
@@ -486,9 +498,299 @@ public final class GuardHost {
             Throwable root = rootCause(t);
             throw new HostError("init_failed", "Spider 初始化失败: " + describe(t));
         }
+        // TVBox / 影视仓 plugins load drive cookies from Cloud-drive into internal
+        // "logged-in" fields only after an in-plugin QR login. We already hold the
+        // user's own cookies (injected via the cloud-drive JSON), so seed the same
+        // runtime state here; otherwise 玩偶哥哥's 夸父/嘟嘟/优汐 lines stall on
+        // "未扫码授权" / "扫码超时".
+        try {
+            injectPanCredentials(info.loader, resolvePanCreds(panJson, ext));
+        } catch (Throwable t) {
+            System.err.println("[guard-host] pan credential inject warning: " + rootCause(t));
+        }
         spiders.put(key, spider);
         spiderClass.put(key, loaderKey + "|" + clsName);
         return spider;
+    }
+
+    // ------------------------------------------------------------------
+    // Cloud-drive credential injection
+    //
+    // Plugins such as 玩偶哥哥 (WoGG extends Pan) route "夸父*" lines to
+    // Cloud_quark (merge.J), "优汐*" to Cloud_uc (merge.lF) and "嘟嘟*" to
+    // Cloud_baidu (merge.N0). Their `init` only copies the raw cookie from the
+    // Cloud-drive JSON into a staging field; the actual "logged-in" state is
+    // normally produced by an in-plugin QR login. Since SleeTV already stores the
+    // user's cookies, mirror that logged-in state right after init.
+    // ------------------------------------------------------------------
+
+    private static void tunePluginRuntime(ClassLoader loader) {
+        try {
+            Class<?> po = Class.forName("com.github.catvod.spider.ProxyOrigin", false, loader);
+            Field f = po.getDeclaredField("yq");
+            f.setAccessible(true);
+            if (f.getInt(null) < 9978) f.setInt(null, 9978);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static final Map<String, String[]> baiduTokenCache = new ConcurrentHashMap<>();
+
+    private static void injectPanCredentials(ClassLoader loader, String credsJson) {
+        if (credsJson == null || credsJson.trim().isEmpty()) return;
+        JSONObject c;
+        try {
+            c = new JSONObject(credsJson);
+        } catch (Exception e) {
+            return;
+        }
+        String quark = credStr(c, "quarkCookie", "quark_cookie", "quark");
+        String uc = credStr(c, "ucCookie", "uc_cookie", "uc");
+        String ucToken = credStr(c, "ucToken", "uc_token");
+        String baidu = credStr(c, "bdCk", "baiduCookie", "baidu_cookie", "baidu");
+        String bdstoken = credStr(c, "bdstoken", "bdStoken");
+        String ptoken = credStr(c, "ptoken", "bdPtoken");
+        injectQuark(loader, quark);
+        injectUc(loader, uc, ucToken);
+        injectBaidu(loader, baidu, bdstoken, ptoken);
+    }
+
+    private static String credStr(JSONObject o, String... keys) {
+        for (String k : keys) {
+            Object v = o.opt(k);
+            if (v == null || v == JSONObject.NULL) continue;
+            String s = String.valueOf(v).trim();
+            if (!s.isEmpty()) return s;
+        }
+        return "";
+    }
+
+    private static void injectQuark(ClassLoader loader, String cookie) {
+        Class<?> jc;
+        try {
+            jc = Class.forName("com.github.catvod.spider.merge.J", false, loader);
+        } catch (ClassNotFoundException e) {
+            return;
+        }
+        Object j;
+        try {
+            j = jc.getMethod("g1").invoke(null);
+        } catch (Throwable t) {
+            return;
+        }
+        if (j == null) return;
+        String ck = cookie != null && cookie.contains("pus") ? cookie : "";
+        setField(jc, j, "ee", ck);
+        setField(jc, j, "W", ck);
+        setField(jc, j, "xa", ck);
+    }
+
+    private static void injectUc(ClassLoader loader, String cookie, String token) {
+        Class<?> lc;
+        try {
+            lc = Class.forName("com.github.catvod.spider.merge.lF", false, loader);
+        } catch (ClassNotFoundException e) {
+            return;
+        }
+        Object l;
+        try {
+            l = lc.getMethod("Zm").invoke(null);
+        } catch (Throwable t) {
+            return;
+        }
+        if (l == null) return;
+        String ck = cookie != null && cookie.contains("pus") ? cookie : "";
+        if (!ck.isEmpty()) {
+            // Reuse the plugin's own cookie parser (same call Cloud_uc.init makes).
+            try {
+                Object lines = getField(lc, l, "dT");
+                List<String> list = new ArrayList<>();
+                if (lines instanceof List) {
+                    for (Object o : (List<?>) lines) list.add(String.valueOf(o));
+                }
+                lc.getMethod("C7", String.class, List.class).invoke(l, ck, list);
+            } catch (Throwable t) {
+                setField(lc, l, "Gc", ck);
+            }
+        } else {
+            setField(lc, l, "Gc", "");
+            setField(lc, l, "OW", "");
+        }
+        if (token != null && !token.isEmpty()) {
+            Object sc = getField(lc, l, "F5");
+            if (sc != null) {
+                try {
+                    sc.getClass().getMethod("KJ", String.class).invoke(sc, token);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    private static void injectBaidu(ClassLoader loader, String cookie, String bdstoken, String ptoken) {
+        Class<?> n0c;
+        try {
+            n0c = Class.forName("com.github.catvod.spider.merge.N0", false, loader);
+        } catch (ClassNotFoundException e) {
+            return;
+        }
+        Object n0;
+        try {
+            n0 = n0c.getMethod("Nl").invoke(null);
+        } catch (Throwable t) {
+            try {
+                n0 = n0c.getDeclaredConstructor().newInstance();
+            } catch (Throwable t2) {
+                return;
+            }
+        }
+        if (n0 == null) return;
+        String ck = cookie == null ? "" : cookie.trim();
+        if (ck.isEmpty() || !ck.contains("BDUSS=")) {
+            setField(n0c, n0, "F5", "");
+            setField(n0c, n0, "W", null);
+            return;
+        }
+        setField(n0c, n0, "F5", ck);
+        String bduss = cookieValue(ck, "BDUSS");
+        String stoken = cookieValue(ck, "STOKEN");
+        String baiduid = cookieValue(ck, "BAIDUID");
+        if (bduss.isEmpty()) {
+            setField(n0c, n0, "W", null);
+            return;
+        }
+        if (bdstoken.isEmpty() || ptoken.isEmpty()) {
+            String[] t = fetchBaiduTokens(ck);
+            if (t != null) {
+                if (bdstoken.isEmpty()) bdstoken = t[0];
+                if (ptoken.isEmpty()) ptoken = t[1];
+            }
+        }
+        try {
+            JSONObject cred = new JSONObject();
+            cred.put("stoken", stoken);
+            cred.put("baiduid", baiduid);
+            cred.put("devuid", "");
+            cred.put("bdstoken", bdstoken);
+            cred.put("bduss", bduss);
+            cred.put("ptoken", ptoken);
+            Class<?> b1c = Class.forName("com.github.catvod.spider.merge.B1", false, loader);
+            Object b1 = b1c.getMethod("KJ", String.class).invoke(null, cred.toString());
+            if (b1 != null) setField(n0c, n0, "W", b1);
+        } catch (Throwable t) {
+            System.err.println("[guard-host] baidu credential build warning: " + rootCause(t));
+        }
+    }
+
+    private static String cookieValue(String cookie, String name) {
+        String prefix = name + "=";
+        for (String part : cookie.split(";")) {
+            String p = part.trim();
+            if (p.startsWith(prefix)) return p.substring(prefix.length()).trim();
+        }
+        return "";
+    }
+
+    /** Fetch bdstoken + ptoken from Baidu using the user's cookie (same values the web UI uses). */
+    private static String[] fetchBaiduTokens(String cookie) {
+        String key = hex(md5Bytes(cookie.getBytes(StandardCharsets.UTF_8)));
+        String[] cached = baiduTokenCache.get(key);
+        if (cached != null) return cached;
+        HttpURLConnection conn = null;
+        try {
+            URL u = new URL("https://pan.baidu.com/api/gettemplatevariable?fields=%5B%22bdstoken%22%2C%22token%22%2C%22uk%22%2C%22username%22%5D&clienttype=0&app_id=250528&web=1");
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(5000);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
+            conn.setRequestProperty("Referer", "https://pan.baidu.com/");
+            conn.setRequestProperty("Cookie", cookie);
+            if (conn.getResponseCode() != 200) return null;
+            StringBuilder sb = new StringBuilder();
+            try (java.io.InputStream in = conn.getInputStream()) {
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                sb.append(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+            }
+            JSONObject o = new JSONObject(sb.toString());
+            String bd = o.optString("bdstoken", "");
+            String tk = o.optString("token", "");
+            String[] out = new String[]{bd, tk};
+            if (!bd.isEmpty() || !tk.isEmpty()) {
+                if (baiduTokenCache.size() > 8) baiduTokenCache.clear();
+                baiduTokenCache.put(key, out);
+                return out;
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        return null;
+    }
+
+    private static byte[] md5Bytes(byte[] data) {
+        try {
+            return md5(data);
+        } catch (Exception e) {
+            return data;
+        }
+    }
+
+    /** Credentials JSON: prefer the copy in the invoke request, else read the Cloud-drive URL from ext. */
+    private static String resolvePanCreds(String panJson, String ext) {
+        if (panJson != null && panJson.trim().startsWith("{")) return panJson;
+        String e = ext == null ? "" : ext.trim();
+        String url = "";
+        if (e.startsWith("{")) {
+            try {
+                url = new JSONObject(e).optString("Cloud-drive", "");
+            } catch (Exception ignored) {
+            }
+        } else if (e.startsWith("http://") || e.startsWith("https://")) {
+            url = e;
+        }
+        url = url == null ? "" : url.trim();
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return "";
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(2000);
+            conn.setReadTimeout(3000);
+            if (conn.getResponseCode() != 200) return "";
+            try (java.io.InputStream in = conn.getInputStream()) {
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+            }
+        } catch (Exception ignored) {
+            return "";
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static void setField(Class<?> c, Object target, String name, Object value) {
+        try {
+            Field f = c.getDeclaredField(name);
+            f.setAccessible(true);
+            f.set(target, value);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static Object getField(Class<?> c, Object target, String name) {
+        try {
+            Field f = c.getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(target);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     private String defaultJarId() throws HostError {
@@ -542,13 +844,9 @@ public final class GuardHost {
                 case "detailContent":
                     return str(invoke(s, c, "detailContent", new Class[]{List.class}, toStringList(args.optJSONArray(0))));
                 case "searchContent":
-                    if (args.length() >= 3 && !args.isNull(2)) {
-                        return str(invoke(s, c, "searchContent",
-                                new Class[]{String.class, boolean.class, String.class},
-                                args.optString(0, ""), args.optBoolean(1, false), args.optString(2, "1")));
-                    }
-                    return str(invoke(s, c, "searchContent",
-                            new Class[]{String.class, boolean.class}, args.optString(0, ""), args.optBoolean(1, false)));
+                    return callSearch(s, c,
+                            args.optString(0, ""), args.optBoolean(1, false),
+                            args.length() >= 3 && !args.isNull(2) ? args.optString(2, "1") : null);
                 case "playerContent":
                     return str(invoke(s, c, "playerContent",
                             new Class[]{String.class, String.class, List.class},
@@ -569,6 +867,56 @@ public final class GuardHost {
         } catch (InvocationTargetException e) {
             throw e.getTargetException() == null ? e : e.getTargetException();
         }
+    }
+
+    private static boolean isBaseSpiderMethod(Method m) {
+        return m == null || m.getDeclaringClass().getName().equals("com.github.catvod.crawler.Spider");
+    }
+
+    /**
+     * TVBox's CatVod SDK calls the 2-arg `searchContent(key, quick)`; the paged
+     * 3-arg overload is optional and many spiders (e.g. WoGG / Pan subclasses)
+     * only override the 2-arg one. If we blindly prefer the 3-arg overload when
+     * a page is supplied, the base class silently returns "" and the source
+     * looks like it "has no results". Pick the overload the spider actually
+     * overrides, and fall back to the other one when the first is empty.
+     */
+    private static String callSearch(Object s, Class<?> c, String key, boolean quick, String page) throws Throwable {
+        Method m2 = null;
+        Method m3 = null;
+        try {
+            m2 = c.getMethod("searchContent", String.class, boolean.class);
+        } catch (NoSuchMethodException ignored) {
+        }
+        try {
+            m3 = c.getMethod("searchContent", String.class, boolean.class, String.class);
+        } catch (NoSuchMethodException ignored) {
+        }
+        boolean own2 = !isBaseSpiderMethod(m2);
+        boolean own3 = !isBaseSpiderMethod(m3);
+        String res = null;
+        if (page != null && own3) {
+            try {
+                res = str(invoke(s, c, "searchContent",
+                        new Class[]{String.class, boolean.class, String.class}, key, quick, page));
+            } catch (Throwable t) {
+                if (!own2) throw t;
+            }
+            if ((res == null || res.trim().isEmpty()) && own2) {
+                res = str(invoke(s, c, "searchContent",
+                        new Class[]{String.class, boolean.class}, key, quick));
+            }
+            return res;
+        }
+        if (m2 != null) {
+            res = str(invoke(s, c, "searchContent",
+                    new Class[]{String.class, boolean.class}, key, quick));
+        }
+        if ((res == null || res.trim().isEmpty()) && page != null && own3) {
+            res = str(invoke(s, c, "searchContent",
+                    new Class[]{String.class, boolean.class, String.class}, key, quick, page));
+        }
+        return res;
     }
 
     private static Object invoke(Object s, Class<?> c, String name, Class<?>[] types, Object... args) throws Throwable {

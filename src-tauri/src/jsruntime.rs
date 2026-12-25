@@ -82,10 +82,21 @@ fn node_candidates(core: &Arc<AppCore>) -> Vec<String> {
     out
 }
 
+/// Build a command that never flashes a console window on Windows.
+fn hidden_command(program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
 pub fn detect_node(core: &Arc<AppCore>) -> Option<String> {
     for c in node_candidates(core) {
         if c == "node" {
-            if let Ok(o) = Command::new("node").arg("-v").output() {
+            if let Ok(o) = hidden_command("node").arg("-v").output() {
                 if o.status.success() {
                     return Some(c);
                 }
@@ -99,7 +110,7 @@ pub fn detect_node(core: &Arc<AppCore>) -> Option<String> {
 
 pub fn node_version(core: &Arc<AppCore>) -> Option<String> {
     let node = detect_node(core)?;
-    let o = Command::new(&node).arg("-v").output().ok()?;
+    let o = hidden_command(&node).arg("-v").output().ok()?;
     if o.status.success() {
         Some(String::from_utf8_lossy(&o.stdout).trim().to_string())
     } else {
@@ -179,6 +190,11 @@ async fn call_js(core: &Arc<AppCore>, ctx: &SiteCtx, method: &str, args: Value, 
     });
     let req_json = serde_json::to_string(&req).map_err(|e| IpcError::new(codes::BAD_REQUEST, e.to_string()))?;
     let host = dir.join("host.cjs");
+    let _permit = core
+        .node_sem
+        .acquire()
+        .await
+        .map_err(|_| IpcError::new(codes::UPSTREAM_ERROR, "JS 运行时队列不可用"))?;
     let fut = tokio::task::spawn_blocking(move || run_node(&node, &host, &req_json));
     let out = match tokio::time::timeout(timeout, fut).await {
         Ok(Ok(r)) => r,
@@ -208,16 +224,11 @@ async fn call_js(core: &Arc<AppCore>, ctx: &SiteCtx, method: &str, args: Value, 
 }
 
 fn run_node(node: &str, host: &std::path::Path, req_json: &str) -> Result<String, String> {
-    let mut cmd = Command::new(node);
+    let mut cmd = hidden_command(node);
     cmd.arg(host)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
     let mut child = cmd.spawn().map_err(|e| format!("无法启动 node：{}", e))?;
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(req_json.as_bytes());
@@ -264,7 +275,7 @@ pub async fn list(
 }
 
 pub async fn search(core: &Arc<AppCore>, ctx: &SiteCtx, keyword: &str, page: u32) -> AppResult<Vec<MediaItem>> {
-    let raw = call_js(core, ctx, "searchContent", json!([keyword, false, page.to_string()]), Duration::from_secs(45)).await?;
+    let raw = call_js(core, ctx, "searchContent", json!([keyword, false, page.to_string()]), Duration::from_secs(14)).await?;
     let l = spider::parse_list(&raw, ctx)?;
     Ok(l.items.into_iter().filter(|i| !i.title.trim().is_empty() && i.key.trim() != "@@@@").collect())
 }

@@ -70,6 +70,8 @@ export function serializeRoute(r: Route): string {
       return `favorites:${r.tab ?? 'vod'}`;
     case 'history':
       return 'history';
+    case 'pan':
+      return 'pan';
     case 'sources':
       return 'sources';
     case 'settings':
@@ -99,7 +101,7 @@ export function parseRoute(s: string): Route | null {
     }
     case 'collection': {
       const kind = parts[1];
-      if (kind !== 'movie' && kind !== 'series' && kind !== 'anime') return null;
+      if (kind !== 'movie' && kind !== 'series' && kind !== 'anime' && kind !== 'variety') return null;
       return { name: 'collection', kind };
     }
     case 'search':
@@ -110,6 +112,8 @@ export function parseRoute(s: string): Route | null {
       return { name: 'favorites', tab: parts[1] === 'live' ? 'live' : 'vod' };
     case 'history':
       return { name: 'history' };
+    case 'pan':
+      return { name: 'pan' };
     case 'sources':
       return { name: 'sources' };
     case 'settings':

@@ -13,6 +13,7 @@ import {
   AppWindow,
   CircleHelp,
   Clapperboard,
+  Cloud,
   Layers,
   List,
   Maximize,
@@ -278,11 +279,47 @@ function useFullscreen() {
   const fsRef = useRef(fs);
   fsRef.current = fs;
 
+  // Keep the button/icon state in sync with the real native window state so
+  // Esc / OS shortcuts / titlebar double-clicks never leave it stale.
   useEffect(() => {
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    const sync = async () => {
+      if (!isTauri) {
+        setFs(Boolean(document.fullscreenElement));
+        return;
+      }
+      try {
+        const v = await getCurrentWindow().isFullscreen();
+        if (!cancelled) setFs(Boolean(v));
+      } catch {
+        /* ignore */
+      }
+    };
     const onChange = () => setFs(Boolean(document.fullscreenElement));
     document.addEventListener('fullscreenchange', onChange);
+    if (isTauri) {
+      void sync();
+      try {
+        getCurrentWindow()
+          .onResized(() => void sync())
+          .then((fn) => {
+            if (cancelled) fn();
+            else unlisten = fn;
+          })
+          .catch(() => {});
+      } catch {
+        /* ignore */
+      }
+    }
     return () => {
+      cancelled = true;
       document.removeEventListener('fullscreenchange', onChange);
+      try {
+        unlisten?.();
+      } catch {
+        /* ignore */
+      }
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       if (isTauri && fsRef.current) {
         try {
@@ -298,15 +335,28 @@ function useFullscreen() {
 
   const toggle = useCallback(async () => {
     if (isTauri) {
+      const w = getCurrentWindow();
+      let current = fsRef.current;
       try {
-        const w = getCurrentWindow();
-        const next = !fs;
-        await w.setFullscreen(next);
-        setFs(next);
+        current = await w.isFullscreen();
       } catch {
-        /* ignore */
+        /* fall back to local state */
       }
-      return;
+      const next = !current;
+      try {
+        await w.setFullscreen(next);
+        let real = next;
+        try {
+          real = await w.isFullscreen();
+        } catch {
+          /* keep optimistic value */
+        }
+        fsRef.current = real;
+        setFs(real);
+        return;
+      } catch {
+        /* fall through to DOM fullscreen */
+      }
     }
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -314,7 +364,7 @@ function useFullscreen() {
     } catch {
       /* ignore */
     }
-  }, [fs]);
+  }, []);
 
   return { fs, toggle };
 }
@@ -536,7 +586,7 @@ function VolumeControl({ volume, muted, onToggleMute, onAdjust, onSetVolume, onA
 // ---------------------------------------------------------------------------
 
 function VodPlayer({ request }: { request: VodPlayerRequest }) {
-  const { closePlayer, registerPlayerFlush, settings, track, toast } = useStore();
+  const { closePlayer, registerPlayerFlush, settings, track, toast, navigate } = useStore();
   const reqItem = request.item;
 
   const [detail, setDetail] = useState<Detail | null>(request.detail ?? null);
@@ -1707,6 +1757,19 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
           <h2>{isUnsupported ? '无法使用内置播放' : '播放失败'}</h2>
           <p>{errorState.message}</p>
           <div className="player-overlay-actions">
+            {!isUnsupported && /扫码|网盘|登录/.test(errorState.message) && (
+              <button
+                type="button"
+                className="player-btn text is-on"
+                onClick={() => {
+                  handleClose();
+                  navigate({ name: 'pan' });
+                }}
+              >
+                <Cloud size={16} />
+                网盘扫码登录
+              </button>
+            )}
             {!isUnsupported && (
               <button type="button" className="player-btn text is-on" onClick={retry}>
                 <RefreshCw size={16} />
@@ -1816,6 +1879,7 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
   })();
 
   const showBuffering = (resolving || buffering || detailLoading) && !errorState && !ended && !resumePending;
+  const bufferingLabel = resolving || detailLoading ? '正在解析播放线路…' : '缓冲中…';
 
   return (
     <div
@@ -1865,8 +1929,9 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
       </div>
 
       {showBuffering && (
-        <div className="player-buffering">
-          <span className="spinner" aria-label="缓冲中" />
+        <div className="player-buffering" role="status" aria-live="polite">
+          <span className="spinner" aria-hidden="true" />
+          <span className="player-buffering-text">{bufferingLabel}</span>
         </div>
       )}
 
@@ -2908,6 +2973,7 @@ function LivePlayer({ request }: { request: LivePlayerRequest }) {
   const title = channel.name || request.channel.name || '直播频道';
   const subtitle = [channel.group_name, channel.tvg_id ? channel.tvg_id : '直播'].filter(Boolean).join(' · ');
   const showBuffering = (resolving || buffering) && !errorState && Boolean(playback || resolving);
+  const bufferingLabel = resolving ? '正在加载直播线路…' : '缓冲中…';
 
   const overlay = errorState ? (
     <div className="player-overlay" role="alertdialog" aria-label="直播播放失败">
@@ -2984,8 +3050,9 @@ function LivePlayer({ request }: { request: LivePlayerRequest }) {
       </div>
 
       {showBuffering && !mockActive && (
-        <div className="player-buffering">
-          <span className="spinner" aria-label="缓冲中" />
+        <div className="player-buffering" role="status" aria-live="polite">
+          <span className="spinner" aria-hidden="true" />
+          <span className="player-buffering-text">{bufferingLabel}</span>
         </div>
       )}
 

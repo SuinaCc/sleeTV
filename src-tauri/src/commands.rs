@@ -803,7 +803,13 @@ async fn detail_fallback_by_title(core: &Arc<AppCore>, current_site: i64, title:
     // the first one that really resolves; keep the first candidate with lines as the last
     // resort so the user still sees episode lists when every probe fails.
     let mut last_resort: Option<Detail> = None;
+    let fallback_started = Instant::now();
+    const FALLBACK_BUDGET: Duration = Duration::from_secs(25);
     for (site_id, key) in candidates {
+        let remaining = FALLBACK_BUDGET.checked_sub(fallback_started.elapsed()).unwrap_or_default();
+        if remaining.is_zero() {
+            break;
+        }
         let target_ctx = {
             let conn = core.db.lock().unwrap();
             match db::site_ctx(&conn, site_id) {
@@ -812,7 +818,7 @@ async fn detail_fallback_by_title(core: &Arc<AppCore>, current_site: i64, title:
             }
         };
         let Some(tctx) = target_ctx else { continue };
-        let Ok(mut d) = fetch_detail_for_ctx(core, &tctx, &key, title).await else { continue };
+        let Ok(Ok(mut d)) = tokio::time::timeout(remaining, fetch_detail_for_ctx(core, &tctx, &key, title)).await else { continue };
         if d.lines.is_empty() {
             continue;
         }
@@ -843,15 +849,34 @@ async fn detail_fallback_by_title(core: &Arc<AppCore>, current_site: i64, title:
 }
 
 /// Quick playability probe for a fallback detail: resolves the first line's first episode
-/// through the spider runtime with a short timeout. Any URL that comes back (even a local
-/// proxy placeholder that the runtime can unwrap) counts as playable.
+/// through the spider runtime with a short total budget. A returned HTTP(S) URL counts as
+/// playable — including loopback URLs served by a JavaSpider plugin's own embedded proxy
+/// (e.g. 玩偶哥哥's 夸父/嘟嘟 Nano proxy on 127.0.0.1:6678); only unresolved TVBox
+/// placeholders (port -1) are rejected.
+fn probe_url_playable(u: &str) -> bool {
+    let t = u.trim();
+    let l = t.to_ascii_lowercase();
+    if !(l.starts_with("http://") || l.starts_with("https://")) {
+        return false;
+    }
+    if l.starts_with("http://127.0.0.1:-1/") || l.starts_with("http://localhost:-1/") || l.starts_with("http://0.0.0.0:-1/") {
+        return false;
+    }
+    true
+}
+
 async fn fallback_probe_playable(core: &Arc<AppCore>, ctx: &SiteCtx, detail: &Detail) -> bool {
-    let deadline = Duration::from_secs(14);
+    let started = Instant::now();
+    let budget = Duration::from_secs(12);
     for line in detail.lines.iter().take(3) {
         let Some(ep) = line.episodes.first() else { continue };
         let id = ep.url.trim();
         if id.is_empty() {
             continue;
+        }
+        let remaining = budget.checked_sub(started.elapsed()).unwrap_or_default();
+        if remaining.is_zero() {
+            break;
         }
         let fut = async {
             match spider::runtime_of(ctx) {
@@ -868,12 +893,8 @@ async fn fallback_probe_playable(core: &Arc<AppCore>, ctx: &SiteCtx, detail: &De
                 SiteRuntime::Unsupported(_) => Err(IpcError::new(codes::SITE_UNAVAILABLE, "unsupported")),
             }
         };
-        if let Ok(Ok(u)) = tokio::time::timeout(deadline, fut).await {
-            let u = u.trim();
-            if !u.is_empty() && !u.contains("127.0.0.1") && !u.contains("localhost") {
-                return true;
-            }
-            if !u.is_empty() && (u.starts_with("http://127.0.0.1:-1/proxy?") || u.starts_with("http://127.0.0.1:9978/proxy?")) {
+        if let Ok(Ok(u)) = tokio::time::timeout(remaining, fut).await {
+            if probe_url_playable(&u) {
                 return true;
             }
         }
@@ -898,7 +919,12 @@ fn msearch_title(key: &str) -> String {
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub async fn catalog_categories(core: CoreState<'_>, site_id: i64, request_id: Option<String>) -> Result<Resp<Vec<Category>>, IpcError> {
+pub async fn catalog_categories(
+    core: CoreState<'_>,
+    site_id: i64,
+    request_id: Option<String>,
+    fresh: Option<bool>,
+) -> Result<Resp<Vec<Category>>, IpcError> {
     let core = core.inner().clone();
     let result: AppResult<Vec<Category>> = async {
         ensure_compliance(&core)?;
@@ -906,7 +932,7 @@ pub async fn catalog_categories(core: CoreState<'_>, site_id: i64, request_id: O
         if is_cancelled(&core, &rid) {
             return Err(IpcError::new(codes::CANCELLED, "已取消"));
         }
-        {
+        if !fresh.unwrap_or(false) {
             let caches = core.caches.lock().unwrap();
             if let Some((t, cats)) = caches.categories.get(&site_id) {
                 if t.elapsed() < Duration::from_secs(600) {
@@ -946,6 +972,7 @@ pub async fn catalog_list(
     page: Option<u32>,
     page_size: Option<u32>,
     request_id: Option<String>,
+    fresh: Option<bool>,
 ) -> Result<Resp<Page<MediaItem>>, IpcError> {
     let core = core.inner().clone();
     let result: AppResult<Page<MediaItem>> = async {
@@ -957,10 +984,28 @@ pub async fn catalog_list(
         let page = page.unwrap_or(1).max(1);
         let page_size = page_size.unwrap_or(20).clamp(1, 60);
         let ctx = load_ctx(&core, site_id)?;
-        let page_s = page.to_string();
-        let size_s = page_size.to_string();
         let cid_owned = category_id.as_deref().map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && s != "0" && s != "all");
-        let (items, page_count, total, has_more): (Vec<MediaItem>, u32, u64, bool) = match spider::runtime_of(&ctx) {
+        let cache_key = (site_id, cid_owned.clone().unwrap_or_default(), page);
+        let force = fresh.unwrap_or(false);
+        if !force {
+            let caches = core.caches.lock().unwrap();
+            if let Some((t, cp)) = caches.catalog_pages.get(&cache_key) {
+                if t.elapsed() < Duration::from_secs(300) {
+                    let mut items = cp.items.clone();
+                    if items.len() > page_size as usize {
+                        items.truncate(page_size as usize);
+                    }
+                    return Ok(Page { items, page, page_size, total: cp.total, page_count: cp.page_count, has_more: cp.has_more });
+                }
+            }
+        }
+        let page_s = page.to_string();
+        // Maccms honours the page size parameter. Always pull a full 60-item page
+        // so a small shelf request (e.g. home page 14) warms the cache for the
+        // collection grid without a second network round-trip.
+        let fetch_size = page_size.max(60);
+        let size_s = fetch_size.to_string();
+        let (mut items, page_count, total, has_more): (Vec<MediaItem>, u32, u64, bool) = match spider::runtime_of(&ctx) {
             SiteRuntime::Maccms => {
                 let mut qp: Vec<(&str, &str)> = vec![("ac", "list"), ("pg", page_s.as_str()), ("h", size_s.as_str())];
                 if let Some(cid) = cid_owned.as_deref() {
@@ -971,13 +1016,13 @@ pub async fn catalog_list(
                 let page_count = if meta.page_count > 0 {
                     meta.page_count
                 } else if meta.total > 0 {
-                    ((meta.total + page_size as u64 - 1) / page_size as u64).min(u32::MAX as u64) as u32
-                } else if items.len() as u32 >= page_size {
+                    ((meta.total + fetch_size as u64 - 1) / fetch_size as u64).min(u32::MAX as u64) as u32
+                } else if items.len() as u32 >= fetch_size {
                     page + 1
                 } else {
                     page
                 };
-                let has_more = if meta.page_count > 0 { page < meta.page_count } else { items.len() as u32 >= page_size };
+                let has_more = if meta.page_count > 0 { page < meta.page_count } else { items.len() as u32 >= fetch_size };
                 (items, page_count, meta.total.max(0) as u64, has_more)
             }
             SiteRuntime::JavaSpider => {
@@ -1006,6 +1051,29 @@ pub async fn catalog_list(
         if is_cancelled(&core, &rid) {
             return Err(IpcError::new(codes::CANCELLED, "已取消"));
         }
+        {
+            let mut caches = core.caches.lock().unwrap();
+            let now = Instant::now();
+            caches.catalog_pages.retain(|_, (t, _)| now.duration_since(*t) < Duration::from_secs(600));
+            caches.catalog_pages.insert(
+                cache_key,
+                (
+                    now,
+                    crate::core::CachedCatalogPage { items: items.clone(), total, page_count, has_more },
+                ),
+            );
+            if caches.catalog_pages.len() > 384 {
+                let mut keys: Vec<((i64, String, u32), Instant)> =
+                    caches.catalog_pages.iter().map(|(k, (t, _))| (k.clone(), *t)).collect();
+                keys.sort_by_key(|(_, t)| *t);
+                for (k, _) in keys.into_iter().take(96) {
+                    caches.catalog_pages.remove(&k);
+                }
+            }
+        }
+        if items.len() > page_size as usize {
+            items.truncate(page_size as usize);
+        }
         core.track(
             "catalog_view",
             "",
@@ -1016,6 +1084,37 @@ pub async fn catalog_list(
     }
     .await;
     Ok(normalize_result(result))
+}
+
+const DETAIL_MEM_TTL: Duration = Duration::from_secs(1800);
+const DETAIL_DISK_TTL_SECS: i64 = 12 * 3600;
+
+fn detail_cache_path(core: &AppCore, site_id: i64, key: &str) -> std::path::PathBuf {
+    core.dir
+        .join("detail-cache")
+        .join(format!("{}.json", spider::md5_hex(format!("{}:{}", site_id, key).as_bytes())))
+}
+
+fn read_disk_detail(core: &AppCore, site_id: i64, key: &str) -> Option<Detail> {
+    let text = std::fs::read_to_string(detail_cache_path(core, site_id, key)).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    let saved_at = v.get("t").and_then(|x| x.as_i64())?;
+    let now = now_ts();
+    if now < saved_at || now - saved_at > DETAIL_DISK_TTL_SECS {
+        return None;
+    }
+    serde_json::from_value::<Detail>(v.get("detail")?.clone()).ok()
+}
+
+fn write_disk_detail(core: &AppCore, site_id: i64, key: &str, detail: &Detail) {
+    let path = detail_cache_path(core, site_id, key);
+    let Ok(dir) = path.parent().map(|p| p.to_path_buf()).ok_or(()) else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    let Ok(body) = serde_json::to_vec(&json!({ "t": now_ts(), "detail": detail })) else { return };
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, &body).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
 }
 
 #[tauri::command]
@@ -1031,52 +1130,123 @@ pub async fn vod_detail(core: CoreState<'_>, site_id: i64, item_key: String, req
         if key.is_empty() {
             return Err(IpcError::new(codes::INVALID_PARAM, "缺少影片标识"));
         }
+        let detail_key = (site_id, key.clone());
+        let allow_disk = !key.starts_with("msearch:");
+
+        // Fast path: warm in-memory detail (from a previous view or card prefetch).
         {
             let caches = core.caches.lock().unwrap();
-            if let Some((t, d)) = caches.details.get(&(site_id, key.clone())) {
-                if t.elapsed() < Duration::from_secs(300) {
+            if let Some((t, d)) = caches.details.get(&detail_key) {
+                if t.elapsed() < DETAIL_MEM_TTL {
                     return Ok(d.clone());
                 }
             }
         }
-        let ctx = load_ctx(&core, site_id)?;
-        let runtime = spider::runtime_of(&ctx);
-        let detail = if key.starts_with("msearch:") && runtime != SiteRuntime::Maccms {
-            // Douban-style recommendation card: title-only, resolve through other sites' search.
-            let title = msearch_title(&key);
-            detail_fallback_by_title(&core, ctx.site_id, &title, &rid).await?
-        } else {
-            let detail = fetch_detail_for_ctx(&core, &ctx, &key, "").await?;
-            if detail.lines.is_empty() && runtime != SiteRuntime::Maccms && !detail.item.title.is_empty() && detail.item.title != "未命名" {
-                let title = detail.item.title.clone();
-                match detail_fallback_by_title(&core, ctx.site_id, &title, &rid).await {
-                    Ok(d) => d,
-                    Err(_) => detail,
+        // Warm disk cache from an earlier app session (avoids a slow spider detailContent re-fetch).
+        if allow_disk {
+            if let Some(d) = read_disk_detail(&core, site_id, &key) {
+                let mut caches = core.caches.lock().unwrap();
+                caches.details.insert(detail_key.clone(), (Instant::now(), d.clone()));
+                return Ok(d);
+            }
+        }
+
+        // Single-flight per (site, key): a card-focus prefetch and the click's request
+        // coalesce into one plugin invocation rather than running back-to-back inside
+        // GuardHost's per-spider lock.
+        let flight_lock = {
+            let mut caches = core.caches.lock().unwrap();
+            if let Some((t, d)) = caches.details.get(&detail_key) {
+                if t.elapsed() < DETAIL_MEM_TTL {
+                    return Ok(d.clone());
+                }
+            }
+            caches
+                .detail_locks
+                .entry(detail_key.clone())
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+                .clone()
+        };
+
+        let outcome: AppResult<Detail> = {
+            let _flight = flight_lock.lock().await;
+            // Another request (e.g. the prefetch we raced with) may have just filled the cache.
+            let cached = {
+                let caches = core.caches.lock().unwrap();
+                caches
+                    .details
+                    .get(&detail_key)
+                    .filter(|(t, _)| t.elapsed() < DETAIL_MEM_TTL)
+                    .map(|(_, d)| d.clone())
+            };
+            if let Some(d) = cached {
+                Ok(d)
+            } else if allow_disk {
+                if let Some(d) = read_disk_detail(&core, site_id, &key) {
+                    let mut caches = core.caches.lock().unwrap();
+                    caches.details.insert(detail_key.clone(), (Instant::now(), d.clone()));
+                    Ok(d)
+                } else {
+                    compute_vod_detail(&core, site_id, &key, &rid, allow_disk).await
                 }
             } else {
-                detail
+                compute_vod_detail(&core, site_id, &key, &rid, false).await
             }
         };
-        if is_cancelled(&core, &rid) {
-            return Err(IpcError::new(codes::CANCELLED, "已取消"));
-        }
+
         {
             let mut caches = core.caches.lock().unwrap();
-            caches.details.insert((site_id, key), (Instant::now(), detail.clone()));
-            if caches.details.len() > 400 {
-                // Drop oldest half to bound memory.
-                let mut keys: Vec<((i64, String), Instant)> = caches.details.iter().map(|(k, (t, _))| (k.clone(), *t)).collect();
-                keys.sort_by_key(|(_, t)| *t);
-                for (k, _) in keys.into_iter().take(200) {
-                    caches.details.remove(&k);
-                }
+            // The map holds one Arc and this function holds one; more means waiters are
+            // still queued on the lock, so keep the entry for them to reuse.
+            if Arc::strong_count(&flight_lock) == 2 {
+                caches.detail_locks.remove(&detail_key);
             }
         }
-        core.track("vod_detail_view", "", &short_hash(&ctx.site_key), json!({ "line_count": detail.lines.len() }));
-        Ok(detail)
+        outcome
     }
     .await;
     Ok(normalize_result(result))
+}
+
+async fn compute_vod_detail(core: &Arc<AppCore>, site_id: i64, key: &str, rid: &str, persist_disk: bool) -> AppResult<Detail> {
+    let ctx = load_ctx(core, site_id)?;
+    let runtime = spider::runtime_of(&ctx);
+    let detail = if key.starts_with("msearch:") && runtime != SiteRuntime::Maccms {
+        // Douban-style recommendation card: title-only, resolve through other sites' search.
+        let title = msearch_title(key);
+        detail_fallback_by_title(core, ctx.site_id, &title, rid).await?
+    } else {
+        let detail = fetch_detail_for_ctx(core, &ctx, key, "").await?;
+        if detail.lines.is_empty() && runtime != SiteRuntime::Maccms && !detail.item.title.is_empty() && detail.item.title != "未命名" {
+            let title = detail.item.title.clone();
+            match detail_fallback_by_title(core, ctx.site_id, &title, rid).await {
+                Ok(d) => d,
+                Err(_) => detail,
+            }
+        } else {
+            detail
+        }
+    };
+    if is_cancelled(core, rid) {
+        return Err(IpcError::new(codes::CANCELLED, "已取消"));
+    }
+    {
+        let mut caches = core.caches.lock().unwrap();
+        caches.details.insert((site_id, key.to_string()), (Instant::now(), detail.clone()));
+        if caches.details.len() > 400 {
+            // Drop oldest half to bound memory.
+            let mut keys: Vec<((i64, String), Instant)> = caches.details.iter().map(|(k, (t, _))| (k.clone(), *t)).collect();
+            keys.sort_by_key(|(_, t)| *t);
+            for (k, _) in keys.into_iter().take(200) {
+                caches.details.remove(&k);
+            }
+        }
+    }
+    if persist_disk {
+        write_disk_detail(core, site_id, key, &detail);
+    }
+    core.track("vod_detail_view", "", &short_hash(&ctx.site_key), json!({ "line_count": detail.lines.len() }));
+    Ok(detail)
 }
 
 async fn search_inner(
@@ -1145,6 +1315,21 @@ async fn search_inner(
         let size_s2 = size_s.clone();
         set.spawn(async move {
             let started = Instant::now();
+            let cache_key = (ctx.site_id, kw.trim().to_lowercase(), page);
+            // Short-lived per-site result cache: repeating a search (or paging
+            // back) answers instantly without another upstream round-trip.
+            if let Some(items) = {
+                let caches = core2.caches.lock().unwrap();
+                caches.search_results.get(&cache_key).and_then(|(t, list)| {
+                    if t.elapsed() < Duration::from_secs(180) {
+                        Some(list.clone())
+                    } else {
+                        None
+                    }
+                })
+            } {
+                return (idx, Ok(items), 0);
+            }
             let _permit = core2.search_sem.acquire().await;
             if core2.caches.lock().unwrap().is_cancelled(&rid2) {
                 return (idx, Err(("cancelled".to_string(), String::new())), started.elapsed().as_millis() as i64);
@@ -1155,7 +1340,7 @@ async fn search_inner(
                         &core2,
                         &ctx,
                         &[("ac", "detail"), ("wd", kw.as_str()), ("pg", page_s2.as_str()), ("h", size_s2.as_str())],
-                        Duration::from_secs(8),
+                        Duration::from_secs(7),
                     )
                     .await;
                     match r {
@@ -1169,7 +1354,7 @@ async fn search_inner(
                         &ctx,
                         "searchContent",
                         json!([kw, false, page_s2]),
-                        Duration::from_secs(25),
+                        Duration::from_secs(14),
                     )
                     .await;
                     match r {
@@ -1183,7 +1368,15 @@ async fn search_inner(
                 SiteRuntime::Unsupported(r) => Err(runtime_unsupported_err(&r)),
             };
             let out = match res {
-                Ok(items) => Ok(items),
+                Ok(items) => {
+                    let mut caches = core2.caches.lock().unwrap();
+                    let now = Instant::now();
+                    if caches.search_results.len() > 512 {
+                        caches.search_results.retain(|_, (t, _)| now.duration_since(*t) < Duration::from_secs(180));
+                    }
+                    caches.search_results.insert(cache_key, (now, items.clone()));
+                    Ok(items)
+                }
                 Err(e) => {
                     let st = if e.code == codes::TIMEOUT { "timeout" } else if e.code == codes::CANCELLED { "cancelled" } else { "error" };
                     Err((st.to_string(), e.message))
@@ -1202,6 +1395,10 @@ async fn search_inner(
                 Ok(items) => ("success".to_string(), items.len(), None),
                 Err((st, m)) => (st.clone(), 0, if m.is_empty() { None } else { Some(m.clone()) }),
             };
+            let chunk_items = match &r.1 {
+                Ok(items) => Some(items.clone()),
+                Err(_) => None,
+            };
             core.emit(
                 "catalog:search-chunk",
                 json!({
@@ -1212,6 +1409,9 @@ async fn search_inner(
                     "count": count,
                     "done": results.len() + 1,
                     "total": total,
+                    // Streamed so the grid fills in as each site responds
+                    // instead of waiting for the slowest one.
+                    "items": chunk_items,
                 }),
             );
         }
@@ -2131,7 +2331,7 @@ pub async fn proxy_session_open(core: CoreState<'_>, target_url: String, headers
             Some(u) => u,
             None => net::default_ua(&core).await,
         };
-        proxy::open_proxy_session(&core, target_url.trim(), hs, ua_str, false, 6 * 3600, true).await
+        proxy::open_proxy_session(&core, target_url.trim(), hs, ua_str, false, 6 * 3600, true, false).await
     }
     .await;
     Ok(normalize_result(result))

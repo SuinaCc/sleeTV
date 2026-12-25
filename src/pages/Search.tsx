@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Clock3, RefreshCw, Search as SearchIcon, X } from 'lucide-react';
+import { Clock3, RefreshCw, Search as SearchIcon, Server, X } from 'lucide-react';
 import { PosterCard, WideCard } from '../components/Poster';
+import { SelectMenu } from '../components/SelectMenu';
 import { Shelf } from '../components/Shelf';
 import { LoadingBlock, PosterSkeletons, Segmented, StateView } from '../components/ui';
 import { call, errorMessage, listenEvent } from '../lib/ipc';
-import { itemKindOf } from '../lib/catalog';
+import { itemKindOf, mergeMediaItems } from '../lib/catalog';
 import { formatTime, isFinished, progressRatio, timeAgo } from '../lib/format';
 import { titleIdentity } from '../lib/playback';
+import { sortByRelevance } from '../lib/relevance';
 import { useStore } from '../store';
 import type { CollectionKind, Favorite, MediaItem, Page, SearchChunkEvent, SearchResult, SiteSearchStatus, WatchHistory } from '../types';
 
@@ -16,7 +18,8 @@ const RECENT_LIMIT = 8;
 
 type Scope = 'all' | CollectionKind;
 
-const SCOPE_LABEL: Record<Scope, string> = { all: '全部', movie: '电影', series: '剧集', anime: '动漫' };
+const SCOPE_LABEL: Record<Scope, string> = { all: '全部', movie: '电影', series: '剧集', anime: '动漫', variety: '综艺' };
+const SCOPE_KINDS: CollectionKind[] = ['movie', 'series', 'anime', 'variety'];
 
 /** In-memory snapshot so returning to 搜索 keeps the conditions and results. */
 interface SearchSnapshot {
@@ -27,6 +30,8 @@ interface SearchSnapshot {
   chunks: Record<string, SearchChunkEvent>;
   scope: Scope;
   page: number;
+  /** Selected 片源 (site_key) in the left column; '' = all sources. */
+  sourceFilter: string;
 }
 let lastSnapshot: SearchSnapshot | null = null;
 
@@ -63,19 +68,21 @@ function statusToChunk(rid: string, s: SiteSearchStatus): SearchChunkEvent {
   };
 }
 
-function chipClass(status: string, count: number): string {
-  if (status === 'success') return count > 0 ? 'ok' : 'empty';
-  if (status === 'timeout') return 'timeout';
-  if (status === 'error') return 'error';
-  return 'empty';
+/** A work belongs to a 片源 when it came from that site or is also available there. */
+function itemAvailableOnSite(it: MediaItem, siteId: number | null, siteKey: string): boolean {
+  if (siteId != null) {
+    if (it.site_id === siteId) return true;
+    return (it.alt_sources ?? []).some((a) => a.site_id === siteId);
+  }
+  return it.site_key === siteKey;
 }
 
-function chipText(c: SearchChunkEvent): string {
-  if (c.status === 'success') return `${c.site_name} · ${c.count} 部`;
-  if (c.status === 'timeout') return `${c.site_name} · 超时`;
-  if (c.status === 'error') return `${c.site_name} · 失败`;
-  if (c.status === 'cancelled') return `${c.site_name} · 已取消`;
-  return c.site_name;
+interface SourceRow {
+  siteKey: string;
+  siteId: number | null;
+  siteName: string;
+  sourceName: string;
+  count: number;
 }
 
 export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: string; initialSiteKey?: string }) {
@@ -90,11 +97,14 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
   const [cancelling, setCancelling] = useState(false);
   const [chunks, setChunks] = useState<Record<string, SearchChunkEvent>>(hasInitial ? {} : boot?.chunks ?? {});
   const [result, setResult] = useState<SearchResult | null>(hasInitial ? null : boot?.result ?? null);
+  // Results streamed from each site while the aggregate request is still running.
+  const [liveItems, setLiveItems] = useState<MediaItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState(hasInitial ? 1 : boot?.page ?? 1);
   const [loadingMore, setLoadingMore] = useState(false);
   const [recent, setRecent] = useState<string[]>(readRecent);
   const [scope, setScope] = useState<Scope>(hasInitial ? 'all' : boot?.scope ?? 'all');
+  const [selectedSource, setSelectedSource] = useState(hasInitial ? '' : boot?.sourceFilter ?? '');
   const [history, setHistory] = useState<WatchHistory[]>([]);
   const [suggestions, setSuggestions] = useState<string[]>([]);
 
@@ -118,7 +128,11 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
     (async () => {
       const fn = await listenEvent<SearchChunkEvent>('catalog:search-chunk', (p) => {
         if (disposed || !p || p.request_id !== ridRef.current) return;
-        setChunks((prev) => ({ ...prev, [p.site_key]: p }));
+        setChunks((prev) => ({ ...prev, [p.site_key]: { ...p, items: undefined } }));
+        if (p.status === 'success' && Array.isArray(p.items) && p.items.length > 0) {
+          const incoming = p.items;
+          setLiveItems((prev) => mergeMediaItems([...prev, ...incoming]));
+        }
       });
       if (disposed) fn();
       else un = fn;
@@ -141,8 +155,8 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
   // Keep the snapshot in sync once a search settles.
   useEffect(() => {
     if (searching) return;
-    lastSnapshot = { keyword, siteKey, submitted, result, chunks, scope, page };
-  }, [keyword, siteKey, submitted, result, chunks, scope, page, searching]);
+    lastSnapshot = { keyword, siteKey, submitted, result, chunks, scope, page, sourceFilter: selectedSource };
+  }, [keyword, siteKey, submitted, result, chunks, scope, page, selectedSource, searching]);
 
   const runSearch = useCallback(async (kwRaw: string, key: string, pageNum: number, append: boolean) => {
     const kw = kwRaw.trim();
@@ -162,9 +176,11 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
       setCancelling(false);
       setChunks({});
       setResult(null);
+      setLiveItems([]);
       setSubmitted(kw);
       setPage(1);
       setScope('all');
+      setSelectedSource('');
     }
     try {
       const res = await call<SearchResult>('catalog_search', {
@@ -276,9 +292,11 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
     setSubmitted('');
     setResult(null);
     setChunks({});
+    setLiveItems([]);
     setError(null);
     setSearching(false);
     setScope('all');
+    setSelectedSource('');
     lastSnapshot = null;
     inputRef.current?.focus();
   };
@@ -317,36 +335,90 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
   }, [history]);
 
   const chunkList = useMemo(() => Object.values(chunks), [chunks]);
+  // Successful sources now live in the 片源 column; only failures need chips.
+  const failedChunks = useMemo(
+    () => chunkList.filter((c) => c.status === 'error' || c.status === 'timeout'),
+    [chunkList],
+  );
   const doneCount = chunkList.filter((c) => c.status !== 'running').length;
   const totalSites = useMemo(() => {
     const t = chunkList.reduce((m, c) => Math.max(m, c.total || 0), 0);
     return t || (siteKey ? 1 : enabledSites.length);
   }, [chunkList, siteKey, enabledSites.length]);
 
-  const items = useMemo(() => result?.items ?? [], [result]);
+  const items = useMemo(
+    () => sortByRelevance(result ? result.items : liveItems, submitted || lastQueryRef.current.keyword),
+    [result, liveItems, submitted],
+  );
   const totalDeduped = result?.total_deduped ?? items.length;
   const canLoadMore = Boolean(result) && !searching && items.length < totalDeduped;
 
+  // 片源 column: every site that returned results, with how many loaded works
+  // are available there (a work counts for its origin site and its alt sources).
+  const sourceRows = useMemo<SourceRow[]>(() => {
+    const meta = new Map<string, { siteId: number | null; siteName: string; sourceName: string; status: string }>();
+    for (const s of result?.site_status ?? []) {
+      meta.set(s.site_key, { siteId: s.site_id, siteName: s.site_name, sourceName: s.source_name, status: s.status });
+    }
+    for (const c of chunkList) {
+      if (meta.has(c.site_key)) continue;
+      const site = enabledSites.find((s) => s.key === c.site_key);
+      meta.set(c.site_key, {
+        siteId: site?.id ?? null,
+        siteName: c.site_name || site?.name || c.site_key,
+        sourceName: '',
+        status: c.status,
+      });
+    }
+    const rows: SourceRow[] = [];
+    for (const [key, m] of meta) {
+      if (m.status !== 'success') continue;
+      const count = items.reduce((n, it) => (itemAvailableOnSite(it, m.siteId, key) ? n + 1 : n), 0);
+      if (count <= 0) continue;
+      rows.push({ siteKey: key, siteId: m.siteId, siteName: m.siteName, sourceName: m.sourceName, count });
+    }
+    rows.sort((a, b) => b.count - a.count || a.siteName.localeCompare(b.siteName, 'zh-CN'));
+    return rows;
+  }, [result, chunkList, enabledSites, items]);
+
+  const activeSourceRow = useMemo(
+    () => sourceRows.find((r) => r.siteKey === selectedSource) ?? null,
+    [sourceRows, selectedSource],
+  );
+
+  const sourceFiltered = useMemo(
+    () =>
+      activeSourceRow
+        ? items.filter((it) => itemAvailableOnSite(it, activeSourceRow.siteId, activeSourceRow.siteKey))
+        : items,
+    [items, activeSourceRow],
+  );
+
+  const selectSource = (key: string) => {
+    setSelectedSource(key);
+    setScope('all');
+  };
+
   const kindCounts = useMemo(() => {
-    const counts: Record<CollectionKind, number> = { movie: 0, series: 0, anime: 0 };
-    for (const it of items) {
+    const counts: Record<CollectionKind, number> = { movie: 0, series: 0, anime: 0, variety: 0 };
+    for (const it of sourceFiltered) {
       const k = itemKindOf(it);
       if (k) counts[k]++;
     }
     return counts;
-  }, [items]);
+  }, [sourceFiltered]);
 
   const scopeOptions = useMemo(() => {
-    const opts: Array<{ value: Scope; label: string }> = [{ value: 'all', label: `全部 ${items.length}` }];
-    (['movie', 'series', 'anime'] as const).forEach((k) => {
+    const opts: Array<{ value: Scope; label: string }> = [{ value: 'all', label: `全部 ${sourceFiltered.length}` }];
+    SCOPE_KINDS.forEach((k) => {
       if (kindCounts[k] > 0) opts.push({ value: k, label: `${SCOPE_LABEL[k]} ${kindCounts[k]}` });
     });
     return opts;
-  }, [items.length, kindCounts]);
+  }, [sourceFiltered.length, kindCounts]);
 
   const filteredItems = useMemo(
-    () => (scope === 'all' ? items : items.filter((it) => itemKindOf(it) === scope)),
-    [items, scope],
+    () => (scope === 'all' ? sourceFiltered : sourceFiltered.filter((it) => itemKindOf(it) === scope)),
+    [sourceFiltered, scope],
   );
 
   const openDetail = (item: MediaItem) => {
@@ -354,19 +426,18 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
   };
 
   const showIdle = !submitted && !searching && !result;
-  const showScopeBar = Boolean(result) && items.length > 0 && scopeOptions.length > 1;
+  const showSourcePanel = sourceRows.length > 0;
+  const showScopeBar = sourceFiltered.length > 0 && scopeOptions.length > 1;
 
   const resultsSummary = (() => {
     if (!result) return '';
     const parts: string[] = [];
+    if (activeSourceRow) parts.push(`片源「${activeSourceRow.siteName}」`);
     if (scope === 'all') {
-      parts.push(`${result.total_deduped} 部结果`);
-      if (result.total_raw > result.total_deduped) parts.push(`原始 ${result.total_raw} 条，已按作品合并重复`);
+      parts.push(`${activeSourceRow ? sourceFiltered.length : result.total_deduped} 部结果`);
     } else {
-      parts.push(`${filteredItems.length} 部${SCOPE_LABEL[scope]}（共 ${result.total_deduped} 部结果）`);
+      parts.push(`${filteredItems.length} 部${SCOPE_LABEL[scope]}`);
     }
-    parts.push('按相关度排序');
-    if (result.failed_site_count > 0) parts.push(`${result.failed_site_count} 个站点未完成`);
     if (result.cancelled) parts.push('已取消');
     return parts.join(' · ');
   })();
@@ -376,11 +447,6 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
       <div className="page-head">
         <div>
           <h1 className="page-title">搜索</h1>
-          <div className="page-sub">
-            {siteKey
-              ? `仅在「${enabledSites.find((s) => s.key === siteKey)?.name ?? siteKey}」中搜索`
-              : `在 ${enabledSites.length} 个已启用站点中同时搜索并合并同一作品`}
-          </div>
         </div>
       </div>
 
@@ -415,22 +481,18 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
             </button>
           )}
         </div>
-        <select
-          className="select"
-          data-focusable
-          aria-label="限制搜索的站点"
-          title="限制搜索的站点"
+        <SelectMenu
+          className="search-site-trigger"
+          ariaLabel="限制搜索的站点"
+          title="搜索范围"
           value={siteKey}
-          style={{ height: 54, width: 150, borderRadius: 17, flex: 'none' }}
-          onChange={(e) => setSiteKey(e.target.value)}
-        >
-          <option value="">全部站点</option>
-          {enabledSites.map((s) => (
-            <option key={s.id} value={s.key}>
-              {s.name}
-            </option>
-          ))}
-        </select>
+          onChange={setSiteKey}
+          menuWidth={240}
+          options={[
+            { value: '', label: '全部站点' },
+            ...enabledSites.map((s) => ({ value: s.key, label: s.name })),
+          ]}
+        />
         <button type="submit" className="btn btn-primary search-submit" data-focusable disabled={!keyword.trim()}>
           <SearchIcon size={17} />
           搜索
@@ -495,7 +557,7 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
           )}
 
           {continueList.length > 0 && (
-            <Shelf title="继续观看" subtitle="从上次的位置继续，或换个来源搜索">
+            <Shelf title="继续观看">
               {continueList.map((h, i) => {
                 const ep = h.episode_name || (h.line_name ? h.line_name : '继续播放');
                 const ratio = progressRatio(h.position_sec, h.duration_sec);
@@ -536,12 +598,7 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
           {recent.length === 0 && suggestions.length === 0 && continueList.length === 0 && (
             <StateView
               kind="search"
-              title="搜索你喜欢的影片"
-              description={
-                enabledSites.length > 0
-                  ? '输入片名或关键词后按回车，应用会同时查询所有已启用的站点，实时显示每个站点的进度，并把同一作品合并展示来源数量。'
-                  : '当前没有启用的站点，请先导入配置源并启用站点。'
-              }
+              title="搜索影片、剧集或动漫"
               actions={
                 enabledSites.length === 0 ? (
                   <button type="button" className="btn btn-primary" data-focusable data-autofocus onClick={() => navigate({ name: 'sources' })}>
@@ -554,11 +611,15 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
         </div>
       )}
 
-      {(searching || chunkList.length > 0) && submitted && (
+      {submitted && (searching || failedChunks.length > 0 || result) && (
         <div className="search-status" aria-live="polite">
-          {chunkList.map((c) => (
-            <span key={c.site_key} className={`status-chip ${chipClass(c.status, c.count)}`} title={c.site_name}>
-              {chipText(c)}
+          {failedChunks.map((c) => (
+            <span
+              key={c.site_key}
+              className={`status-chip ${c.status === 'timeout' ? 'timeout' : 'error'}`}
+              title={c.site_name}
+            >
+              {c.site_name} · {c.status === 'timeout' ? '超时' : '失败'}
             </span>
           ))}
           {searching && (
@@ -576,20 +637,56 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
         </div>
       )}
 
-      {showScopeBar && result && (
+      <div className={showSourcePanel ? 'search-results-layout' : undefined}>
+      {showSourcePanel && (
+        <aside className="search-sources" aria-label="片源列表">
+          <div className="search-sources-title">
+            <Server size={13} aria-hidden="true" />
+            片源
+          </div>
+          <div className="search-source-list" role="listbox" aria-label="选择片源">
+            <button
+              type="button"
+              role="option"
+              aria-selected={!activeSourceRow}
+              className={`search-source-item${!activeSourceRow ? ' is-active' : ''}`}
+              data-focusable
+              title="显示全部片源的结果"
+              onClick={() => selectSource('')}
+            >
+              <span className="search-source-name">全部</span>
+              <span className="search-source-count">{items.length}</span>
+            </button>
+            {sourceRows.map((r) => {
+              const active = activeSourceRow?.siteKey === r.siteKey;
+              return (
+                <button
+                  key={r.siteKey}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  className={`search-source-item${active ? ' is-active' : ''}`}
+                  data-focusable
+                  title={r.sourceName ? `${r.siteName} · ${r.sourceName}` : r.siteName}
+                  onClick={() => selectSource(r.siteKey)}
+                >
+                  <span className="search-source-name">{r.siteName}</span>
+                  <span className="search-source-count">{r.count}</span>
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+      )}
+      <div className={showSourcePanel ? 'search-results-main' : undefined}>
+      {showScopeBar && (
         <div className="search-scope-row">
           <Segmented
             ariaLabel="结果类型"
-            compact
             value={scope}
             onChange={(v) => setScope(v)}
             options={scopeOptions.map((o) => ({ value: o.value, label: o.label }))}
           />
-          {scope !== 'all' && (
-            <span className="search-tip">
-              仅显示当前已加载结果中的{SCOPE_LABEL[scope]}，加载更多可能还有同类内容
-            </span>
-          )}
         </div>
       )}
 
@@ -622,7 +719,6 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
         <StateView
           kind="search"
           title={`没有找到与「${submitted}」相关的内容`}
-          description="可以尝试更简短的关键词、去掉标点，或切换到全部站点重新搜索。"
           actions={
             <>
               {siteKey ? (
@@ -657,11 +753,10 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
             </>
           }
         />
-      ) : result && items.length > 0 && filteredItems.length === 0 ? (
+      ) : items.length > 0 && filteredItems.length === 0 ? (
         <StateView
           kind="empty"
           title={`当前已加载结果中没有${SCOPE_LABEL[scope]}`}
-          description="可以切换回「全部」，或加载更多结果。"
           actions={
             <>
               <button type="button" className="btn btn-primary" data-focusable data-autofocus onClick={() => setScope('all')}>
@@ -680,7 +775,7 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
             </>
           }
         />
-      ) : result && items.length > 0 ? (
+      ) : items.length > 0 ? (
         <>
           <div className="poster-grid fade-in">
             {filteredItems.map((it, i) => (
@@ -708,11 +803,13 @@ export function Search({ initialKeyword, initialSiteKey }: { initialKeyword?: st
                 </button>
               )}
             </div>
-          ) : (
-            <div className="end-note">已显示全部 {items.length} 部结果</div>
-          )}
+          ) : result && !searching ? (
+            <div className="end-note">已显示全部 {filteredItems.length} 部结果</div>
+          ) : null}
         </>
       ) : null}
+      </div>
+      </div>
     </div>
   );
 }

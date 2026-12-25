@@ -21,6 +21,10 @@ pub struct ProxySession {
     pub insecure: bool,
     pub expires_at: i64,
     pub external: bool,
+    /// True for JavaSpider playback: the plugin runs inside our own Guard Runtime
+    /// and may expose a loopback proxy (e.g. 玩偶哥哥's 夸父/嘟嘟 Nano proxy on
+    /// 127.0.0.1:6678) which the Rust playback proxy must be allowed to fetch.
+    pub allow_local: bool,
 }
 
 pub struct ProxyState {
@@ -95,9 +99,12 @@ pub async fn open_proxy_session(
     insecure: bool,
     ttl_secs: i64,
     external: bool,
+    allow_local: bool,
 ) -> AppResult<ProxyOpenResult> {
     // Authorize the first target before handing out a proxy link.
-    net::authorize_url(core, target, Zone::MediaPlayback).await?;
+    if !(allow_local && is_loopback_http(target)) {
+        net::authorize_url(core, target, Zone::MediaPlayback).await?;
+    }
     let port = ensure_proxy(core)?;
     let sid = uuid::Uuid::new_v4().simple().to_string();
     let token = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
@@ -110,6 +117,7 @@ pub async fn open_proxy_session(
         insecure,
         expires_at,
         external,
+        allow_local,
     };
     {
         let mut sessions = core.proxy.sessions.lock().unwrap();
@@ -254,6 +262,21 @@ async fn handle_connection(mut stream: TcpStream, core: Arc<AppCore>) -> std::io
     };
     let params = query_map(&query);
 
+    // Loopback-only credential document consumed by cloud-drive spiders
+    // (`ext["Cloud-drive"]` is rewritten to this URL before every invoke).
+    if path == "/pan/cloud-drive.json" {
+        let token = params.get("token").cloned().unwrap_or_default();
+        if token != core.proxy.global_token {
+            return write_text(&mut stream, 403, "forbidden").await;
+        }
+        let body = crate::pan::credentials_json(&core);
+        let headers = vec![
+            ("Content-Type".to_string(), "application/json; charset=utf-8".to_string()),
+            ("Cache-Control".to_string(), "no-store".to_string()),
+        ];
+        return write_response(&mut stream, 200, "OK", &headers, body.as_bytes()).await;
+    }
+
     if let Some(name) = path.strip_prefix("/poster/") {
         let token = params.get("token").cloned().unwrap_or_default();
         if token != core.proxy.global_token {
@@ -310,8 +333,10 @@ async fn handle_connection(mut stream: TcpStream, core: Arc<AppCore>) -> std::io
         if target_url.is_empty() || !(target_url.starts_with("http://") || target_url.starts_with("https://")) {
             return write_text(&mut stream, 400, "bad url").await;
         }
-        if let Err(e) = net::authorize_url(&core, &target_url, Zone::MediaPlayback).await {
-            return write_text(&mut stream, 403, &e.message).await;
+        if !(session.allow_local && is_loopback_http(&target_url)) {
+            if let Err(e) = net::authorize_url(&core, &target_url, Zone::MediaPlayback).await {
+                return write_text(&mut stream, 403, &e.message).await;
+            }
         }
         let range_header = req_headers.iter().find(|(k, _)| k == "range").map(|(_, v)| v.clone());
         return proxy_stream(&mut stream, &core, &session, &target_url, range_header, method == "HEAD").await;
@@ -349,6 +374,35 @@ fn apply_upstream_headers(
 fn is_http(u: &str) -> bool {
     let l = u.to_ascii_lowercase();
     l.starts_with("http://") || l.starts_with("https://")
+}
+
+/// True for an HTTP URL pointing at this machine's loopback interface. Used to
+/// let JavaSpider playback reach the plugin's own embedded local proxy without
+/// requiring the user to whitelist 127.0.0.1 as a trusted target.
+pub fn is_loopback_http(raw: &str) -> bool {
+    let Ok(p) = url::Url::parse(raw) else { return false };
+    if !matches!(p.scheme(), "http" | "https") {
+        return false;
+    }
+    let host = p
+        .host_str()
+        .map(|h| h.trim_matches(|c| c == '[' || c == ']').to_ascii_lowercase())
+        .unwrap_or_default();
+    host == "127.0.0.1" || host == "localhost" || host == "::1"
+}
+
+/// Byte length covered by `Content-Range: bytes <start>-<end>/<total>`.
+fn parse_content_range_len(cr: &str) -> Option<u64> {
+    let rest = cr.trim().strip_prefix("bytes ")?;
+    let (range, _total) = rest.split_once('/')?;
+    let (start, end) = range.trim().split_once('-')?;
+    let s: u64 = start.trim().parse().ok()?;
+    let e: u64 = end.trim().parse().ok()?;
+    if e >= s {
+        Some(e - s + 1)
+    } else {
+        None
+    }
 }
 
 fn absolute_media_url(base: &str, uri: &str) -> Option<String> {
@@ -418,17 +472,30 @@ async fn proxy_stream(
     range: Option<String>,
     head_only: bool,
 ) -> std::io::Result<()> {
+    // Plugin-embedded local proxies (玩偶哥哥's Nano proxy) answer HEAD with 404 and a
+    // `Range: bytes=0-0` GET with the whole file, so answer HEAD probes locally.
+    if head_only && session.allow_local && is_loopback_http(target_url) {
+        let path = target_url.split('?').next().unwrap_or("").to_ascii_lowercase();
+        let ct = if path.ends_with(".m3u8") || path.ends_with(".m3u") {
+            "application/vnd.apple.mpegurl"
+        } else {
+            "application/octet-stream"
+        };
+        let headers = vec![
+            ("Content-Type".to_string(), ct.to_string()),
+            ("Accept-Ranges".to_string(), "bytes".to_string()),
+        ];
+        return write_response(stream, 200, "OK", &headers, &[]).await;
+    }
     let client = if session.insecure { &core.insecure } else { &core.strict };
     let mut current = target_url.to_string();
     let mut final_res: Option<reqwest::Response> = None;
     for hop in 0..=3u8 {
-        let parsed = match net::authorize_url(core, &current, Zone::MediaPlayback).await {
-            Ok(p) => p,
-            Err(e) => {
+        if !(session.allow_local && is_loopback_http(&current)) {
+            if let Err(e) = net::authorize_url(core, &current, Zone::MediaPlayback).await {
                 return write_text(stream, 403, &e.message).await;
             }
-        };
-        let _ = parsed;
+        }
         let req = client.request(if head_only { reqwest::Method::HEAD } else { reqwest::Method::GET }, &current);
         let req = apply_upstream_headers(req, session, &range);
         let sent = timeout(Duration::from_secs(20), req.send()).await;
@@ -466,6 +533,12 @@ async fn proxy_stream(
     let content_length = res.headers().get(reqwest::header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).map(|s| s.to_string());
     let content_range = res.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok()).map(|s| s.to_string());
     let accept_ranges = res.headers().get(reqwest::header::ACCEPT_RANGES).and_then(|v| v.to_str().ok()).map(|s| s.to_string());
+    let upstream_chunked = res
+        .headers()
+        .get(reqwest::header::TRANSFER_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_ascii_lowercase().contains("chunked"))
+        .unwrap_or(false);
     let final_url = res.url().to_string();
 
     // Upstream error: pass the status through so the player can diagnose it.
@@ -485,15 +558,40 @@ async fn proxy_stream(
         return write_response(stream, status, status_reason(status), &headers, &body).await;
     }
 
+    // Some spider/plugin proxies (notably 玩偶哥哥's embedded Nano proxy) answer a
+    // Range request with `200 OK` + `Content-Range` + `Transfer-Encoding: chunked`
+    // and a full-file `Content-Length` while sending only the requested slice.
+    // reqwest has already decoded the chunked body, so forward a correct
+    // Content-Length derived from Content-Range and emit 206 when a range was asked.
+    let range_len = content_range.as_deref().and_then(parse_content_range_len);
+    let effective_status = if status == 200 && range.is_some() && range_len.is_some() {
+        206
+    } else {
+        status
+    };
+    let effective_length: Option<String> = if let Some(n) = range_len {
+        Some(n.to_string())
+    } else if upstream_chunked || status == 206 {
+        // Chunked responses were decoded by reqwest; a stale CL cannot be trusted
+        // without Content-Range (the body ends when the connection closes).
+        None
+    } else {
+        content_length.clone()
+    };
+
     if head_only {
         let mut headers: Vec<(String, String)> = Vec::new();
         if !content_type.is_empty() {
             headers.push(("Content-Type".to_string(), content_type));
         }
-        if let Some(cl) = content_length {
+        if let Some(cl) = effective_length {
             headers.push(("Content-Length".to_string(), cl));
         }
-        return write_response(stream, status, status_reason(status), &headers, &[]).await;
+        if let Some(cr) = content_range {
+            headers.push(("Content-Range".to_string(), cr));
+        }
+        headers.push(("Accept-Ranges".to_string(), accept_ranges.unwrap_or_else(|| "bytes".to_string())));
+        return write_response(stream, effective_status, status_reason(effective_status), &headers, &[]).await;
     }
 
     let lower_path = final_url.split('?').next().unwrap_or("").to_ascii_lowercase();
@@ -547,15 +645,17 @@ async fn proxy_stream(
     }
 
     // Stream non-playlist bytes through.
-    let mut head = format!("HTTP/1.1 {} {}\r\n", status, status_reason(status));
+    let mut head = format!("HTTP/1.1 {} {}\r\n", effective_status, status_reason(effective_status));
     head.push_str(CORS_HEADERS);
     head.push_str("Connection: close\r\n");
     head.push_str(&format!("Content-Type: {}\r\n", if content_type.is_empty() { "application/octet-stream".to_string() } else { content_type }));
-    if let Some(cl) = content_length {
+    if let Some(cl) = effective_length {
         head.push_str(&format!("Content-Length: {}\r\n", cl));
     }
-    if let Some(cr) = content_range {
-        head.push_str(&format!("Content-Range: {}\r\n", cr));
+    if effective_status == 206 {
+        if let Some(cr) = content_range.as_deref() {
+            head.push_str(&format!("Content-Range: {}\r\n", cr));
+        }
     }
     head.push_str(&format!("Accept-Ranges: {}\r\n", accept_ranges.unwrap_or_else(|| "bytes".to_string())));
     head.push_str("Cache-Control: no-store\r\n\r\n");
@@ -616,7 +716,48 @@ fn local_poster_url(core: &AppCore, port: u16, name: &str) -> String {
     format!("http://127.0.0.1:{}/poster/{}?token={}", port, name, core.proxy.global_token)
 }
 
+/// Split CatVod picture hints (`url@Referer=...@User-Agent=...`) into the bare
+/// URL plus the header hints the upstream feed asked for. Douban-style feeds
+/// (e.g. the 片单 site) attach these to every poster; the CDN rejects requests
+/// without the matching Referer, so they must reach the image fetch intact.
+fn split_pic_hints(raw: &str) -> (String, Option<String>, Option<String>) {
+    let u = raw.trim();
+    const MARKERS: [&str; 4] = ["@Referer=", "@User-Agent=", "@Cookie=", "@Headers="];
+    let Some(pos) = MARKERS.iter().filter_map(|m| u.find(m)).min() else {
+        return (u.to_string(), None, None);
+    };
+    let url = u[..pos].trim().to_string();
+    let mut referer = None;
+    let mut ua = None;
+    for part in u[pos..].split('@').filter(|s| !s.is_empty()) {
+        if let Some(v) = part.strip_prefix("Referer=") {
+            let v = v.trim();
+            if !v.is_empty() {
+                referer = Some(v.to_string());
+            }
+        } else if let Some(v) = part.strip_prefix("User-Agent=") {
+            let v = v.trim();
+            if !v.is_empty() {
+                ua = Some(v.to_string());
+            }
+        }
+    }
+    (url, referer, ua)
+}
+
+/// Referer required by some image CDNs: Douban's doubanio.com answers requests
+/// that carry no Referer at all with HTTP 418 and an HTML body.
+fn fallback_pic_referer(url: &str) -> Option<&'static str> {
+    let host = url::Url::parse(url).ok()?.host_str()?.to_ascii_lowercase();
+    let douban = host == "doubanio.com"
+        || host.ends_with(".doubanio.com")
+        || host == "douban.com"
+        || host.ends_with(".douban.com");
+    if douban { Some("https://movie.douban.com/") } else { None }
+}
+
 pub async fn poster_fetch(core: &Arc<AppCore>, url: String, site_id: Option<i64>) -> AppResult<PosterResult> {
+    let (url, hint_referer, hint_ua) = split_pic_hints(&url);
     // Load site headers if available (ignore errors).
     let mut headers: Vec<(String, String)> = Vec::new();
     let mut insecure = false;
@@ -648,7 +789,16 @@ pub async fn poster_fetch(core: &Arc<AppCore>, url: String, site_id: Option<i64>
     if let Some((name, path, size)) = find_cached_poster(&dir, &hash) {
         return Ok(PosterResult { url: local_poster_url(core, port, &name), asset_path: path, from_cache: true, byte_size: size });
     }
-    let ua = net::default_ua(core).await;
+    let ua = match hint_ua {
+        Some(u) => u,
+        None => net::default_ua(core).await,
+    };
+    // Picture hints win over the site origin; Douban-style hosts need a Referer
+    // even when the feed/site provides none.
+    let referer = hint_referer
+        .or_else(|| if referer.is_empty() { None } else { Some(referer.clone()) })
+        .or_else(|| fallback_pic_referer(&url).map(|s| s.to_string()))
+        .unwrap_or_default();
     let fetched = net::fetch_bytes(
         core,
         &url,

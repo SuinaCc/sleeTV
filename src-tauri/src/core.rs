@@ -12,15 +12,36 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
+#[derive(Clone)]
+pub struct CachedCatalogPage {
+    pub items: Vec<MediaItem>,
+    pub total: u64,
+    pub page_count: u32,
+    pub has_more: bool,
+}
+
 pub struct Caches {
     pub categories: HashMap<i64, (Instant, Vec<Category>)>,
+    pub catalog_pages: HashMap<(i64, String, u32), (Instant, CachedCatalogPage)>,
+    pub search_results: HashMap<(i64, String, u32), (Instant, Vec<MediaItem>)>,
     pub details: HashMap<(i64, String), (Instant, Detail)>,
+    /// Per-(site, key) single-flight locks so concurrent `vod_detail` calls (card prefetch
+    /// racing a click, remembered-source restore, retries) share one spider invocation
+    /// instead of serializing inside the plugin runtime.
+    pub detail_locks: HashMap<(i64, String), Arc<tokio::sync::Mutex<()>>>,
     pub cancelled: HashSet<String>,
 }
 
 impl Caches {
     pub fn new() -> Self {
-        Self { categories: HashMap::new(), details: HashMap::new(), cancelled: HashSet::new() }
+        Self {
+            categories: HashMap::new(),
+            catalog_pages: HashMap::new(),
+            search_results: HashMap::new(),
+            details: HashMap::new(),
+            detail_locks: HashMap::new(),
+            cancelled: HashSet::new(),
+        }
     }
     pub fn is_cancelled(&self, request_id: &str) -> bool {
         !request_id.is_empty() && self.cancelled.contains(request_id)
@@ -42,6 +63,8 @@ pub struct AppCore {
     pub poster_sem: tokio::sync::Semaphore,
     pub search_sem: tokio::sync::Semaphore,
     pub api_sem: tokio::sync::Semaphore,
+    /// Caps concurrent Node.js host processes so a catalog burst cannot thrash the CPU.
+    pub node_sem: tokio::sync::Semaphore,
 }
 
 fn make_client(insecure: bool) -> reqwest::Client {
@@ -61,6 +84,7 @@ impl AppCore {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(dir.join("posters")).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(dir.join("logs")).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(dir.join("detail-cache")).map_err(|e| e.to_string())?;
         let conn = db::open_db(&dir)?;
 
         // --- session marker / crash recovery (PRD 5.6.4) ---
@@ -125,9 +149,12 @@ impl AppCore {
             proxy: ProxyState::new(),
             caches: Mutex::new(Caches::new()),
             session: Mutex::new(info),
-            poster_sem: tokio::sync::Semaphore::new(6),
-            search_sem: tokio::sync::Semaphore::new(8),
-            api_sem: tokio::sync::Semaphore::new(4),
+            poster_sem: tokio::sync::Semaphore::new(8),
+            // Search fans out to every enabled site at once; a low cap made the
+            // tail sites wait for a permit before even starting.
+            search_sem: tokio::sync::Semaphore::new(24),
+            api_sem: tokio::sync::Semaphore::new(8),
+            node_sem: tokio::sync::Semaphore::new(16),
         }))
     }
 
@@ -202,8 +229,14 @@ pub fn webview2_version_string() -> String {
             r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
             r"SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
         ];
+        use std::os::windows::process::CommandExt;
         for k in keys {
-            if let Ok(out) = std::process::Command::new("reg").args(["query", &format!("HKLM\\{}", k), "/v", "pv"]).output() {
+            // CREATE_NO_WINDOW: probing the registry must never flash a console window.
+            if let Ok(out) = std::process::Command::new("reg")
+                .args(["query", &format!("HKLM\\{}", k), "/v", "pv"])
+                .creation_flags(0x08000000)
+                .output()
+            {
                 let text = String::from_utf8_lossy(&out.stdout);
                 if let Some(line) = text.lines().find(|l| l.contains("pv")) {
                     if let Some(v) = line.split_whitespace().last() {

@@ -13,6 +13,7 @@ import { Home } from './pages/Home';
 import { FavoritesPage, HistoryPage } from './pages/Library';
 import { Live } from './pages/Live';
 import { Onboarding } from './pages/Onboarding';
+import { Pan } from './pages/Pan';
 import { Search } from './pages/Search';
 import { Settings } from './pages/Settings';
 import { Sources } from './pages/Sources';
@@ -24,7 +25,7 @@ function routeLabel(r: Route | null): string {
     case 'browse':
       return '站点分类';
     case 'collection':
-      return r.kind === 'movie' ? '电影' : r.kind === 'series' ? '剧集' : '动漫';
+      return r.kind === 'movie' ? '电影' : r.kind === 'series' ? '剧集' : r.kind === 'variety' ? '综艺' : '动漫';
     case 'detail':
       return '作品详情';
     case 'search':
@@ -35,6 +36,8 @@ function routeLabel(r: Route | null): string {
       return '片单';
     case 'history':
       return '观看历史';
+    case 'pan':
+      return '网盘';
     case 'sources':
       return '配置源';
     case 'settings':
@@ -69,6 +72,8 @@ function renderRoute(route: Route) {
       return <FavoritesPage tab={route.tab} />;
     case 'history':
       return <HistoryPage />;
+    case 'pan':
+      return <Pan />;
     case 'sources':
       return <Sources />;
     case 'settings':

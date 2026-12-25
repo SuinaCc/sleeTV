@@ -328,6 +328,8 @@ export interface SearchChunkEvent {
   count: number;
   done: number;
   total: number;
+  /** Items returned by this site, streamed so results render before slower sites finish. */
+  items?: MediaItem[];
 }
 
 export interface ConfigChangedEvent {
@@ -341,7 +343,7 @@ export interface ConfigChangedEvent {
 export type ThemeMode = 'deep' | 'light' | 'system';
 
 /** Content-first sections: 电影 / 剧集 / 动漫. */
-export type CollectionKind = 'movie' | 'series' | 'anime';
+export type CollectionKind = 'movie' | 'series' | 'anime' | 'variety';
 
 export interface AppSettings {
   theme: ThemeMode;
@@ -367,6 +369,7 @@ export type Route =
   | { name: 'live'; channelId?: number }
   | { name: 'favorites'; tab?: 'vod' | 'live' }
   | { name: 'history' }
+  | { name: 'pan' }
   | { name: 'sources' }
   | { name: 'settings' };
 
@@ -420,4 +423,38 @@ export interface SpiderRuntimeStatus {
   plugins_cached: number;
   host: Record<string, unknown> | null;
   message: string;
+}
+
+// ---------------------------------------------------------------------------
+// Pan (cloud drive) QR login
+// ---------------------------------------------------------------------------
+
+export interface PanProviderStatus {
+  provider: string;
+  name: string;
+  app_name: string;
+  hint: string;
+  logged_in: boolean;
+  /** Unix seconds of the last credential update, 0 when never logged in. */
+  updated_at: number;
+  account: string;
+}
+
+export interface PanQrStart {
+  session_id: string;
+  provider: string;
+  /** Text encoded into the QR code (Quark / UC / Ali). */
+  qr_content: string;
+  /** Server-rendered QR image as a data URL (Baidu returns PNG directly). */
+  qr_image: string;
+  message: string;
+}
+
+export type PanQrPhase = 'waiting' | 'scanned' | 'expired' | 'error' | 'confirmed';
+
+export interface PanQrPoll {
+  state: PanQrPhase | string;
+  message: string;
+  provider: string;
+  providers: PanProviderStatus[];
 }

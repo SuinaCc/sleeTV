@@ -338,15 +338,20 @@ fn spawn_guard_host(core: &Arc<AppCore>, dir: &Path, port: u16, token: &str) -> 
     let log2 = log
         .try_clone()
         .map_err(|e| IpcError::new(codes::CACHE_ERROR, e.to_string()))?;
+    let host_jar = dir.join("guard-host.jar");
     let cp = format!(
         "{};{};{}",
-        dir.join("guard-host.jar").display(),
+        host_jar.display(),
         dir.join("lib").join("*").display(),
         dir.join("lib").join("d2j").join("*").display()
     );
     let mut cmd = std::process::Command::new(guard_java(dir));
     cmd.arg("-noverify")
         .arg("-Xmx640m")
+        // Lets SunJCE (bootstrap loader) resolve the PKCS7 padding alias Spis
+        // registered by Pkcs7CompatProvider; see that class for details. Only the
+        // tiny compat jar goes on the boot path so GuardHost keeps seeing -cp libs.
+        .arg(format!("-Xbootclasspath/a:{}", dir.join("pkcs7-compat.jar").display()))
         .arg("-Dfile.encoding=UTF-8")
         .arg("-cp")
         .arg(cp)
@@ -503,13 +508,47 @@ fn plugin_cache_dir(core: &Arc<AppCore>) -> PathBuf {
     core.dir.join("spider_runtime").join("plugins")
 }
 
+const HOST_FP_KEY: &str = "spider_host_runtime";
+
+fn host_fp_matches(core: &Arc<AppCore>) -> bool {
+    let conn = core.db.lock().unwrap();
+    db::get_setting_str(&conn, HOST_FP_KEY, "") == runtime_fingerprint()
+}
+
+fn record_host_fp(core: &Arc<AppCore>) {
+    let conn = core.db.lock().unwrap();
+    let _ = db::set_setting_raw(&conn, HOST_FP_KEY, &json!(runtime_fingerprint()).to_string());
+}
+
+fn clear_host_fp(core: &Arc<AppCore>) {
+    let conn = core.db.lock().unwrap();
+    let _ = db::set_setting_raw(&conn, HOST_FP_KEY, &json!("").to_string());
+}
+
+fn runtime_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
 pub async fn runtime_start(core: &Arc<AppCore>) -> AppResult<Value> {
+    let _guard = runtime_lock().lock().await;
+    runtime_start_inner(core).await
+}
+
+async fn runtime_start_inner(core: &Arc<AppCore>) -> AppResult<Value> {
     if !setting_bool(core, "spider_runtime_enabled", true) {
         return Err(IpcError::new(codes::SITE_UNAVAILABLE, "Spider 运行时已在设置中关闭"));
     }
     if rpc_ping(core, 800).await {
-        let _ = rpc(core, json!({ "cmd": "set_abi", "abi": "arm64-v8a" }), Duration::from_secs(5)).await;
-        return Ok(runtime_status(core).await);
+        if host_fp_matches(core) {
+            let _ = rpc(core, json!({ "cmd": "set_abi", "abi": "arm64-v8a" }), Duration::from_secs(5)).await;
+            return Ok(runtime_status(core).await);
+        }
+        // The process is still alive from an older app build / embedded bundle (it has
+        // no fingerprint recorded or an outdated one). It lacks newer host behavior
+        // (e.g. cloud-drive credential injection), so stop it before extracting the
+        // refreshed runtime files (which may otherwise be locked on Windows).
+        let _ = runtime_stop_inner(core).await;
     }
     let dir = ensure_guard_runtime_extracted(core)?;
     let port = host_port(core);
@@ -541,36 +580,49 @@ pub async fn runtime_start(core: &Arc<AppCore>) -> AppResult<Value> {
             json!({ "log_tail": tail }),
         ));
     }
+    record_host_fp(core);
     loaded_jars().lock().unwrap().clear();
     let _ = rpc(core, json!({ "cmd": "set_abi", "abi": "arm64-v8a" }), Duration::from_secs(5)).await;
     Ok(runtime_status(core).await)
 }
 
 pub async fn runtime_stop(core: &Arc<AppCore>) -> AppResult<Value> {
+    let _guard = runtime_lock().lock().await;
+    runtime_stop_inner(core).await
+}
+
+async fn runtime_stop_inner(core: &Arc<AppCore>) -> AppResult<Value> {
     if rpc_ping(core, 600).await {
         let token = host_token(core);
         let port = host_port(core);
         let _ = tcp_call(port, &json!({ "cmd": "shutdown", "token": token }), Duration::from_secs(3)).await;
+        // Wait for the listening port to go away (also covers a host process left
+        // behind by a previous app instance, which guard_child() does not track).
+        for _ in 0..20 {
+            if !rpc_ping(core, 250).await {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
     }
     loaded_jars().lock().unwrap().clear();
-    for _ in 0..10 {
-        let done = guard_child()
-            .lock()
-            .unwrap()
-            .as_mut()
-            .map(|c| matches!(c.try_wait(), Ok(Some(_))))
-            .unwrap_or(true);
-        if done {
-            *guard_child().lock().unwrap() = None;
-            break;
+    let child = guard_child().lock().unwrap().take();
+    if let Some(mut c) = child {
+        let mut exited = false;
+        for _ in 0..10 {
+            if matches!(c.try_wait(), Ok(Some(_))) {
+                exited = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        if !exited {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
     }
-    if let Some(mut c) = guard_child().lock().unwrap().take() {
-        let _ = c.kill();
-        let _ = c.wait();
-    }
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    clear_host_fp(core);
+    tokio::time::sleep(Duration::from_millis(150)).await;
     Ok(runtime_status(core).await)
 }
 
@@ -583,10 +635,58 @@ async fn ensure_runtime_ready(core: &Arc<AppCore>) -> AppResult<()> {
     if !setting_bool(core, "spider_runtime_enabled", true) {
         return Err(IpcError::new(codes::SITE_UNAVAILABLE, "Spider 运行时已在设置中关闭"));
     }
-    if rpc_ping(core, 800).await {
+    if rpc_ping(core, 800).await && host_fp_matches(core) {
         return Ok(());
     }
     runtime_start(core).await.map(|_| ())
+}
+
+/// Warm the Guard Runtime at app launch so the first detail click does not pay
+/// JVM startup + plugin unpack/decrypt + spider `init` latency (several seconds
+/// that used to surface as a long "正在加载播放线路…" wait).
+pub async fn prewarm(core: &Arc<AppCore>) {
+    if !setting_bool(core, "spider_runtime_enabled", true) {
+        return;
+    }
+    let ctxs: Vec<SiteCtx> = {
+        let conn = core.db.lock().unwrap();
+        let mut out: Vec<SiteCtx> = Vec::new();
+        for site in db::list_sites(&conn, None) {
+            if !site.enabled || !site.available {
+                continue;
+            }
+            let Some((_site, _source, ctx)) = db::site_ctx(&conn, site.id) else { continue };
+            if runtime_of(&ctx) != SiteRuntime::JavaSpider {
+                continue;
+            }
+            if out
+                .iter()
+                .any(|c| c.api_url == ctx.api_url && c.ext == ctx.ext && c.spider == ctx.spider && c.jar == ctx.jar)
+            {
+                continue;
+            }
+            out.push(ctx);
+            if out.len() >= 4 {
+                break;
+            }
+        }
+        out
+    };
+    if ctxs.is_empty() {
+        return;
+    }
+    if runtime_start(core).await.is_err() {
+        return;
+    }
+    for ctx in ctxs {
+        let Ok((jar_id, jar_path)) = ensure_plugin_file(core, &ctx).await else { continue };
+        if ensure_plugin_loaded(core, &jar_id, &jar_path).await.is_err() {
+            continue;
+        }
+        // `init` instantiates the spider (runs plugin init, starts its embedded proxy
+        // and applies cloud-drive credentials); subsequent detail/player calls reuse it.
+        let _ = invoke(core, &ctx, "init", json!([]), Duration::from_secs(35)).await;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -685,9 +785,51 @@ async fn ensure_plugin_loaded(core: &Arc<AppCore>, jar_id: &str, jar_path: &str)
     Ok(())
 }
 
+/// Rewrite site `ext` so cloud-drive spiders (玩偶哥哥 / 盘搜 / 我的云盘 …) load the
+/// user's own cookies from SleeTV's loopback credential endpoint instead of a
+/// TVBox-internal relative file such as `tvfan/Cloud-drive.txt`.
+fn effective_ext(core: &Arc<AppCore>, ctx: &SiteCtx) -> String {
+    let raw = ctx.ext.trim();
+    if raw.is_empty() || !raw.starts_with('{') {
+        return raw.to_string();
+    }
+    let Ok(serde_json::Value::Object(mut map)) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return raw.to_string();
+    };
+    let needs_rewrite = map
+        .get("Cloud-drive")
+        .and_then(|v| v.as_str())
+        .map(|s| {
+            let t = s.trim();
+            !t.is_empty() && !t.starts_with("http://") && !t.starts_with("https://")
+        })
+        .unwrap_or(false);
+    if !needs_rewrite {
+        return raw.to_string();
+    }
+    match crate::proxy::ensure_proxy(core) {
+        Ok(port) => {
+            let url = format!(
+                "http://127.0.0.1:{}/pan/cloud-drive.json?token={}",
+                port, core.proxy.global_token
+            );
+            map.insert("Cloud-drive".into(), serde_json::Value::String(url));
+            serde_json::Value::Object(map).to_string()
+        }
+        Err(_) => raw.to_string(),
+    }
+}
+
+/// Drop every live spider instance — called after cloud-drive credentials change
+/// so the next invoke re-runs `init` with the new cookie file.
+pub async fn destroy_all(core: &Arc<AppCore>) {
+    let _ = rpc(core, json!({ "cmd": "destroy" }), Duration::from_secs(5)).await;
+}
+
 /// Invoke a CatVod Spider method on the Guard Runtime.
 pub async fn invoke(core: &Arc<AppCore>, ctx: &SiteCtx, method: &str, args: Value, timeout: Duration) -> AppResult<String> {
     let (jar_id, jar_path) = ensure_plugin_file(core, ctx).await?;
+    let ext = effective_ext(core, ctx);
     for attempt in 0..2 {
         ensure_plugin_loaded(core, &jar_id, &jar_path).await?;
         let payload = json!({
@@ -695,7 +837,8 @@ pub async fn invoke(core: &Arc<AppCore>, ctx: &SiteCtx, method: &str, args: Valu
             "jarId": jar_id,
             "siteKey": ctx.site_key,
             "api": ctx.api_url,
-            "ext": ctx.ext,
+            "ext": ext,
+            "pan": crate::pan::credentials_json(core),
             "method": method,
             "args": args,
         });
@@ -1288,15 +1431,17 @@ mod tests {
         };
         let cache = base.join("cache");
         std::fs::create_dir_all(&cache).unwrap();
+        let host_jar = dir.join("guard-host.jar");
         let cp = format!(
             "{};{};{}",
-            dir.join("guard-host.jar").display(),
+            host_jar.display(),
             dir.join("lib").join("*").display(),
             dir.join("lib").join("d2j").join("*").display()
         );
         let mut child = std::process::Command::new(guard_java(&dir))
             .arg("-noverify")
             .arg("-Xmx320m")
+            .arg(format!("-Xbootclasspath/a:{}", dir.join("pkcs7-compat.jar").display()))
             .arg("-Dfile.encoding=UTF-8")
             .arg("-cp")
             .arg(&cp)

@@ -52,7 +52,7 @@ function req(url, opt) {
     timeout: opt.timeout || 15000,
   });
   try {
-    const out = execFileSync(process.execPath, [FETCH_HELPER], { input: payload, timeout: (opt.timeout || 15000) + 5000, maxBuffer: 64 * 1024 * 1024 });
+    const out = execFileSync(process.execPath, [FETCH_HELPER], { input: payload, timeout: (opt.timeout || 15000) + 5000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
     const r = JSON.parse(out.toString('utf8'));
     return { code: r.code || 0, headers: r.headers || {}, content: r.content || '', url: r.url || url };
   } catch (e) {

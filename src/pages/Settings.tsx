@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { SelectMenu } from '../components/SelectMenu';
 import {
   CopyButton,
   LoadingBlock,
@@ -1158,18 +1159,20 @@ export function Settings() {
                 <label className="field-label" htmlFor="trusted-scope-select">
                   范围
                 </label>
-                <select
+                <SelectMenu
                   id="trusted-scope-select"
-                  className="select"
-                  data-focusable
+                  className="select-menu-field"
+                  ariaLabel="信任范围"
                   value={scopeInput}
                   disabled={targetBusy}
-                  onChange={(e) => setScopeInput(e.target.value as 'both' | 'config_metadata' | 'media_playback')}
-                >
-                  <option value="both">站点接口 + 媒体播放</option>
-                  <option value="config_metadata">仅站点接口</option>
-                  <option value="media_playback">仅媒体播放</option>
-                </select>
+                  menuWidth={210}
+                  onChange={(v) => setScopeInput(v as 'both' | 'config_metadata' | 'media_playback')}
+                  options={[
+                    { value: 'both', label: '站点接口 + 媒体播放' },
+                    { value: 'config_metadata', label: '仅站点接口' },
+                    { value: 'media_playback', label: '仅媒体播放' },
+                  ]}
+                />
               </div>
               <div className="field">
                 <label className="field-label" htmlFor="trusted-note-input">

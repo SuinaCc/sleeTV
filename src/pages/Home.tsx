@@ -28,11 +28,111 @@ interface CategoryShelf {
 
 type KindItems = Record<CollectionKind, MediaItem[]>;
 
-const EMPTY_KINDS: KindItems = { movie: [], series: [], anime: [] };
-const KINDS: CollectionKind[] = ['movie', 'series', 'anime'];
+const EMPTY_KINDS: KindItems = { movie: [], series: [], anime: [], variety: [] };
+const KINDS: CollectionKind[] = ['movie', 'series', 'anime', 'variety'];
 const SHELF_LIMIT = 14;
 const SHELF_PAGE_SIZE = 14;
-const HERO_MAX = 5;
+const HERO_MAX = 8;
+
+// Home aggregation is deliberately scoped: querying every enabled site (a large
+// config can carry dozens) makes the first paint wait on dozens of serialized
+// spider calls. We prioritize the active site + the fastest previously-good
+// sites, stream shelves as each site answers, and snapshot the result so the
+// next app launch paints instantly while refreshing in the background.
+const HOME_CACHE_KEY = 'sleetv:home-cache:v1';
+const HOME_STATS_KEY = 'sleetv:home-site-stats:v1';
+const HOME_SITE_LIMIT = 8;
+const HOME_SITE_CONCURRENCY = 8;
+const HOME_SITE_TIMEOUT_MS = 9000;
+
+interface HomeSnapshot {
+  signature: string;
+  at: number;
+  kindItems: KindItems;
+  genericShelves: CategoryShelf[];
+}
+
+interface SiteStat {
+  ok: boolean;
+  ms: number;
+  at: number;
+}
+
+function readStorage<T>(key: string): T | null {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: unknown): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage unavailable/full: cache is best-effort */
+  }
+}
+
+function normalizeKindItems(raw: Partial<KindItems> | undefined | null): KindItems {
+  const pick = (v: unknown): MediaItem[] => (Array.isArray(v) ? (v as MediaItem[]).filter((it) => it && it.key && it.title) : []);
+  if (!raw || typeof raw !== 'object') return EMPTY_KINDS;
+  return {
+    movie: pick(raw.movie),
+    series: pick(raw.series),
+    anime: pick(raw.anime),
+    variety: pick(raw.variety),
+  };
+}
+
+function kindsHaveContent(k: KindItems): boolean {
+  return KINDS.some((kind) => k[kind].length > 0);
+}
+
+function loadHomeSnapshot(signature: string): HomeSnapshot | null {
+  if (!signature) return null;
+  const snap = readStorage<HomeSnapshot>(HOME_CACHE_KEY);
+  if (!snap || snap.signature !== signature) return null;
+  const kindItems = normalizeKindItems(snap.kindItems);
+  const genericShelves = Array.isArray(snap.genericShelves)
+    ? snap.genericShelves.filter((s) => s && s.category && Array.isArray(s.items))
+    : [];
+  if (!kindsHaveContent(kindItems) && genericShelves.length === 0) return null;
+  return { signature, at: Number(snap.at) || 0, kindItems, genericShelves };
+}
+
+function saveHomeSnapshot(signature: string, kindItems: KindItems, genericShelves: CategoryShelf[]): void {
+  if (!kindsHaveContent(kindItems) && genericShelves.length === 0) return;
+  const snap: HomeSnapshot = { signature, at: Date.now(), kindItems, genericShelves };
+  writeStorage(HOME_CACHE_KEY, snap);
+}
+
+function readSiteStats(): Record<string, SiteStat> {
+  const raw = readStorage<Record<string, SiteStat>>(HOME_STATS_KEY);
+  return raw && typeof raw === 'object' ? raw : {};
+}
+
+function writeSiteStat(stats: Record<string, SiteStat>, siteId: number, ok: boolean, ms: number): void {
+  const now = Date.now();
+  stats[String(siteId)] = { ok, ms: Math.max(0, Math.round(ms)), at: now };
+  // Keep the map small.
+  const keys = Object.keys(stats);
+  if (keys.length > 120) {
+    keys.sort((a, b) => (stats[a]?.at ?? 0) - (stats[b]?.at ?? 0));
+    for (const k of keys.slice(0, keys.length - 100)) delete stats[k];
+  }
+  writeStorage(HOME_STATS_KEY, stats);
+}
+
+interface SiteLoadResult {
+  siteId: number;
+  cats: Category[] | null;
+  perKind: Array<{ k: CollectionKind; items: MediaItem[] }>;
+  failed: boolean;
+  ms: number;
+  message?: string;
+}
 
 function favoriteToItem(f: Favorite, siteName?: string): MediaItem {
   return {
@@ -104,20 +204,33 @@ export function Home() {
   } = useStore();
 
   const availableSites = useMemo(() => enabledSites.filter((s) => s.available), [enabledSites]);
+  const siteSignature = useMemo(() => availableSites.map((s) => s.id).join(','), [availableSites]);
 
-  const [loading, setLoading] = useState(true);
+  // Paint the last aggregation immediately, then refresh quietly in the background.
+  const initialSnapRef = useRef<HomeSnapshot | null>(null);
+  const initDoneRef = useRef(false);
+  if (!initDoneRef.current) {
+    initDoneRef.current = true;
+    initialSnapRef.current = loadHomeSnapshot(siteSignature);
+  }
+  const hydratedSigRef = useRef(initialSnapRef.current ? siteSignature : '');
+
+  const [loading, setLoading] = useState(() => !initialSnapRef.current);
   const [error, setError] = useState<string | null>(null);
-  const [kindItems, setKindItems] = useState<KindItems>(EMPTY_KINDS);
-  const [genericShelves, setGenericShelves] = useState<CategoryShelf[]>([]);
-  const [failedSites, setFailedSites] = useState(0);
+  const [kindItems, setKindItems] = useState<KindItems>(() => initialSnapRef.current?.kindItems ?? EMPTY_KINDS);
+  const [genericShelves, setGenericShelves] = useState<CategoryShelf[]>(
+    () => initialSnapRef.current?.genericShelves ?? [],
+  );
   const [history, setHistory] = useState<WatchHistory[]>([]);
   const [favorites, setFavorites] = useState<Favorite[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [importOpen, setImportOpen] = useState(false);
-  const [updatedAt, setUpdatedAt] = useState<number>(0);
   const reqRef = useRef(0);
   const libraryReqRef = useRef(0);
   const favBusyRef = useRef(false);
+  const contentRef = useRef(false);
+  const genericRef = useRef<CategoryShelf[]>(initialSnapRef.current?.genericShelves ?? []);
+  genericRef.current = genericShelves;
 
   // ----- catalog aggregation (cross-source, content-first) -----
   const loadCatalog = useCallback(async () => {
@@ -126,100 +239,188 @@ export function Home() {
       setLoading(false);
       setKindItems(EMPTY_KINDS);
       setGenericShelves([]);
-      setFailedSites(0);
       setError(null);
       return;
     }
-    setLoading(true);
-    setError(null);
-    try {
-      const primarySiteId =
-        activeSite && availableSites.some((s) => s.id === activeSite.id) ? activeSite.id : availableSites[0].id;
 
-      const siteResults = await Promise.all(
-        availableSites.map(async (site) => {
-          try {
-            const cats = await fetchCategories(site.id);
-            const perKind = await Promise.all(
-              KINDS.map(async (k) => {
-                try {
-                  const res = await fetchKindItems(site.id, cats, k, SHELF_PAGE_SIZE);
-                  return { k, items: res.items };
-                } catch {
-                  return { k, items: [] as MediaItem[] };
-                }
-              }),
-            );
-            return { siteId: site.id, cats, perKind, failed: false as const };
-          } catch (e) {
-            return { siteId: site.id, cats: null, perKind: [], failed: true as const, message: errorMessage(e) };
-          }
-        }),
-      );
-      if (req !== reqRef.current) return;
-
-      const acc: Record<CollectionKind, MediaItem[]> = { movie: [], series: [], anime: [] };
-      let failed = 0;
-      let primaryCats: Category[] | null = null;
-      let fallbackCats: Category[] | null = null;
-      let fallbackSiteId = primarySiteId;
-      for (const r of siteResults) {
-        if (r.failed) {
-          failed += 1;
-          continue;
-        }
-        if (r.cats && !fallbackCats) {
-          fallbackCats = r.cats;
-          fallbackSiteId = r.siteId;
-        }
-        if (r.siteId === primarySiteId && r.cats) primaryCats = r.cats;
-        for (const pk of r.perKind) acc[pk.k].push(...pk.items);
+    let cached = false;
+    if (hydratedSigRef.current !== siteSignature) {
+      hydratedSigRef.current = siteSignature;
+      const snap = loadHomeSnapshot(siteSignature);
+      if (snap) {
+        cached = true;
+        setKindItems(snap.kindItems);
+        setGenericShelves(snap.genericShelves);
+        setError(null);
+        setLoading(false);
       }
+    }
+    const hadContent = contentRef.current || cached;
+    if (!hadContent) setLoading(true);
+    setError(null);
+    const hadCachedContent = hadContent;
 
-      if (failed === availableSites.length) {
-        setFailedSites(failed);
-        setKindItems(EMPTY_KINDS);
-        setGenericShelves([]);
-        setError((siteResults[0] as { message?: string })?.message || '所有来源都加载失败');
+    const stats = readSiteStats();
+    const activeId = activeSite && availableSites.some((s) => s.id === activeSite.id) ? activeSite.id : null;
+    const active = activeId !== null ? availableSites.find((s) => s.id === activeId) ?? null : null;
+    const knownGood = availableSites
+      .filter((s) => s.id !== activeId && stats[String(s.id)]?.ok)
+      .sort((a, b) => (stats[String(a.id)]?.ms ?? 0) - (stats[String(b.id)]?.ms ?? 0));
+    const untried = availableSites.filter((s) => s.id !== activeId && !stats[String(s.id)]);
+    const knownBad = availableSites.filter((s) => s.id !== activeId && stats[String(s.id)] && !stats[String(s.id)].ok);
+    const orderedSites = [...(active ? [active] : []), ...knownGood, ...untried, ...knownBad].slice(0, HOME_SITE_LIMIT);
+
+    const acc: Record<CollectionKind, MediaItem[]> = { movie: [], series: [], anime: [], variety: [] };
+    let genericShelvesOut: CategoryShelf[] = genericRef.current;
+    let genericStarted = false;
+    let attempted = 0;
+    let failedCount = 0;
+    let firstErrorMessage = '';
+    let anyContent = hadCachedContent;
+
+    const publish = () => {
+      if (req !== reqRef.current) return;
+      const nextKinds: KindItems = {
+        movie: mergeMediaItems(acc.movie),
+        series: mergeMediaItems(acc.series),
+        anime: mergeMediaItems(acc.anime),
+        variety: mergeMediaItems(acc.variety),
+      };
+      const hasAny = kindsHaveContent(nextKinds) || genericShelvesOut.length > 0;
+      if (!hasAny && hadCachedContent) {
+        // Keep the cached shelves on screen while the refresh is still empty/failing.
         return;
       }
+      if (hasAny) anyContent = true;
+      setKindItems(nextKinds);
+      setLoading(false);
+      saveHomeSnapshot(siteSignature, nextKinds, genericShelvesOut);
+      if (hasAny) setError(null);
+    };
 
-      // Extra categories outside 电影/剧集/动漫 (e.g. 纪录片, 综艺) from the
-      // active site keep their own shelves so nothing existing is lost.
-      const catsForGeneric = primaryCats ?? fallbackCats ?? [];
-      const genericCats = catsForGeneric
-        .filter((c) => c.name.trim() && categoryKindOf(c.name) === null && isTopLevelCategory(c, catsForGeneric))
+    const tryStartGeneric = (siteId: number, cats: Category[]) => {
+      if (genericStarted || req !== reqRef.current) return;
+      const genericCats = cats
+        .filter((c) => c.name.trim() && categoryKindOf(c.name) === null && isTopLevelCategory(c, cats))
         .slice(0, 2);
-      const genericSiteId = primaryCats ? primarySiteId : fallbackSiteId;
-      const genericPages = await Promise.all(
+      if (genericCats.length === 0) return;
+      genericStarted = true;
+      void Promise.all(
         genericCats.map(async (c): Promise<CategoryShelf> => {
           try {
-            const p = await fetchCatalogPage(genericSiteId, c.id, 1, SHELF_PAGE_SIZE);
+            const p = await fetchCatalogPage(siteId, c.id, 1, SHELF_PAGE_SIZE);
             return { category: c, items: p.items.filter((it) => !it.is_folder) };
           } catch {
             return { category: c, items: [] as MediaItem[] };
           }
         }),
+      ).then((pages) => {
+        if (req !== reqRef.current) return;
+        genericShelvesOut = pages.filter((g) => g.items.length > 0);
+        if (genericShelvesOut.length > 0) {
+          setGenericShelves(genericShelvesOut);
+          setLoading(false);
+        }
+        publish();
+      });
+    };
+
+    const loadSite = async (site: (typeof availableSites)[number]): Promise<SiteLoadResult> => {
+      const t0 = performance.now();
+      try {
+        const cats = await fetchCategories(site.id);
+        const perKind = await Promise.all(
+          KINDS.map(async (k) => {
+            try {
+              const res = await fetchKindItems(site.id, cats, k, SHELF_PAGE_SIZE, 1);
+              return { k, items: res.items };
+            } catch {
+              return { k, items: [] as MediaItem[] };
+            }
+          }),
+        );
+        const ms = performance.now() - t0;
+        writeSiteStat(stats, site.id, ms <= HOME_SITE_TIMEOUT_MS, ms);
+        return { siteId: site.id, cats, perKind, failed: false, ms };
+      } catch (e) {
+        const ms = performance.now() - t0;
+        writeSiteStat(stats, site.id, false, ms);
+        return { siteId: site.id, cats: null, perKind: [], failed: true, ms, message: errorMessage(e) };
+      }
+    };
+
+    const raceSite = (site: (typeof availableSites)[number]): Promise<SiteLoadResult> =>
+      new Promise((resolve) => {
+        let settled = false;
+        const timer = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          writeSiteStat(stats, site.id, false, HOME_SITE_TIMEOUT_MS);
+          resolve({
+            siteId: site.id,
+            cats: null,
+            perKind: [],
+            failed: true,
+            ms: HOME_SITE_TIMEOUT_MS,
+            message: '加载超时',
+          });
+        }, HOME_SITE_TIMEOUT_MS);
+        void loadSite(site).then((res) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(res);
+        });
+      });
+
+    try {
+      const total = orderedSites.length;
+      let cursor = 0;
+      const worker = async () => {
+        while (true) {
+          if (req !== reqRef.current) return;
+          const idx = cursor++;
+          if (idx >= total) return;
+          const res = await raceSite(orderedSites[idx]);
+          if (req !== reqRef.current) return;
+          attempted += 1;
+          if (res.failed) {
+            failedCount += 1;
+            if (!firstErrorMessage) firstErrorMessage = res.message || '站点加载失败';
+          } else {
+            for (const pk of res.perKind) acc[pk.k].push(...pk.items);
+            if (res.cats) tryStartGeneric(res.siteId, res.cats);
+            publish();
+          }
+          if (attempted === total) {
+            if (failedCount === total && !anyContent) {
+              setKindItems(EMPTY_KINDS);
+              setGenericShelves([]);
+              setError(firstErrorMessage || '所有来源都加载失败');
+            }
+          }
+        }
+      };
+      await Promise.all(
+        Array.from({ length: Math.min(HOME_SITE_CONCURRENCY, Math.max(1, total)) }, () => worker()),
       );
       if (req !== reqRef.current) return;
-
-      setKindItems({
-        movie: mergeMediaItems(acc.movie),
-        series: mergeMediaItems(acc.series),
-        anime: mergeMediaItems(acc.anime),
-      });
-      setGenericShelves(genericPages.filter((g) => g.items.length > 0));
-      setFailedSites(failed);
-      setUpdatedAt(Date.now());
+      if (failedCount === total && !anyContent) {
+        setKindItems(EMPTY_KINDS);
+        setGenericShelves([]);
+        setError(firstErrorMessage || '所有来源都加载失败');
+      }
     } catch (e) {
       if (req !== reqRef.current) return;
-      setError(errorMessage(e));
-      setKindItems(EMPTY_KINDS);
-      setGenericShelves([]);
+      if (!hadCachedContent) {
+        setError(errorMessage(e));
+        setKindItems(EMPTY_KINDS);
+        setGenericShelves([]);
+      }
     } finally {
       if (req === reqRef.current) setLoading(false);
     }
-  }, [availableSites, activeSite]);
+  }, [availableSites, activeSite, siteSignature]);
 
   useEffect(() => {
     void loadCatalog();
@@ -251,6 +452,7 @@ export function Home() {
       movie: byYearDesc(kindItems.movie),
       series: byYearDesc(kindItems.series),
       anime: byYearDesc(kindItems.anime),
+      variety: byYearDesc(kindItems.variety),
     }),
     [kindItems],
   );
@@ -280,7 +482,7 @@ export function Home() {
   const discovery = useMemo(() => {
     const out: MediaItem[] = [];
     const seen = new Set<string>();
-    const ptr: Record<CollectionKind, number> = { movie: 0, series: 0, anime: 0 };
+    const ptr: Record<CollectionKind, number> = { movie: 0, series: 0, anime: 0, variety: 0 };
     let progressed = true;
     while (progressed && out.length < SHELF_LIMIT) {
       progressed = false;
@@ -503,20 +705,19 @@ export function Home() {
   }
 
   const hasContent = heroItems.length > 0;
+  contentRef.current = hasContent;
   const historyAvailable = continueList.length > 0;
   const favAvailable = favorites.length > 0;
   const noneAvailable = availableSites.length === 0;
   const shelfMovies = sortedKinds.movie.slice(0, SHELF_LIMIT);
   const shelfSeries = sortedKinds.series.slice(0, SHELF_LIMIT);
   const shelfAnime = sortedKinds.anime.slice(0, SHELF_LIMIT);
+  const shelfVariety = sortedKinds.variety.slice(0, SHELF_LIMIT);
   const favShelf = favorites.slice(0, SHELF_LIMIT);
-  const sourceCount = Math.max(1, availableSites.length - failedSites);
 
   return (
     <div className="page">
-      {loading && !hasContent && !historyAvailable && !favAvailable ? (
-        <HomeSkeleton />
-      ) : noneAvailable ? (
+      {noneAvailable ? (
         <StateView
           kind="source-invalid"
           title="已启用的站点在桌面端不可用"
@@ -535,23 +736,6 @@ export function Home() {
             </>
           }
         />
-      ) : error && !hasContent && !historyAvailable && !favAvailable ? (
-        <StateView
-          kind="network"
-          title="无法加载内容"
-          description={error}
-          actions={
-            <>
-              <button type="button" className="btn btn-primary" data-focusable data-autofocus onClick={() => setReloadKey((k) => k + 1)}>
-                <RefreshCw size={16} />
-                重试
-              </button>
-              <button type="button" className="btn btn-soft" data-focusable onClick={() => navigate({ name: 'sources' })}>
-                检查站点配置
-              </button>
-            </>
-          }
-        />
       ) : (
         <>
           {hasContent ? (
@@ -562,15 +746,32 @@ export function Home() {
               isFavorited={(it) => Boolean(favoriteMatch(it))}
               onToggleFavorite={(it) => void toggleFavorite(it)}
             />
+          ) : loading ? (
+            <HomeSkeleton />
+          ) : error ? (
+            <StateView
+              kind="network"
+              title="无法加载内容"
+              description={error}
+              actions={
+                <>
+                  <button type="button" className="btn btn-primary" data-focusable data-autofocus onClick={() => setReloadKey((k) => k + 1)}>
+                    <RefreshCw size={16} />
+                    重试
+                  </button>
+                  <button type="button" className="btn btn-soft" data-focusable onClick={() => navigate({ name: 'sources' })}>
+                    检查站点配置
+                  </button>
+                </>
+              }
+            />
           ) : (
             <div className="welcome fade-in" style={{ marginTop: 24 }}>
               <div className="welcome-icon">
                 <Clapperboard size={30} />
               </div>
               <h2>暂无可展示的内容</h2>
-              <p>
-                已启用的站点没有返回可展示的分类或影片。可以尝试刷新配置源，或者按站点分类浏览。
-              </p>
+              <p>站点没有返回可展示的内容。</p>
               <div className="row" style={{ gap: 10, marginTop: 8 }}>
                 <button type="button" className="btn btn-primary" data-focusable data-autofocus onClick={() => setReloadKey((k) => k + 1)}>
                   <RefreshCw size={16} />
@@ -586,7 +787,7 @@ export function Home() {
           )}
 
           {historyAvailable && (
-            <Shelf title="接着看" subtitle="跨来源续播 · 恢复上次的来源、线路与进度">
+            <Shelf title="接着看">
               {continueList.map((h, i) => {
                 const unavailable = h.available === false;
                 const ratio = progressRatio(h.position_sec, h.duration_sec);
@@ -616,7 +817,7 @@ export function Home() {
           )}
 
           {discovery.length > 0 && (
-            <Shelf title="为你发现" subtitle={`来自 ${sourceCount} 个来源 · 按内容汇总`}>
+            <Shelf title="为你发现">
               {discovery.map((it) => (
                 <PosterCard
                   key={`${it.site_id}:${it.key}`}
@@ -667,8 +868,21 @@ export function Home() {
             </Shelf>
           )}
 
+          {shelfVariety.length > 0 && (
+            <Shelf
+              title="热门综艺"
+              subtitle={`${shelfVariety.length} 部`}
+              actionLabel="查看全部"
+              onAction={() => navigate({ name: 'collection', kind: 'variety' })}
+            >
+              {shelfVariety.map((it) => (
+                <PosterCard key={`${it.site_id}:${it.key}`} item={it} onOpen={openDetail} />
+              ))}
+            </Shelf>
+          )}
+
           {recent.length > 0 && (
-            <Shelf title="最近更新" subtitle="按年份排序 · 各来源内容">
+            <Shelf title="最近更新">
               {recent.map((it) => (
                 <PosterCard key={`${it.site_id}:${it.key}`} item={it} onOpen={openDetail} />
               ))}
@@ -700,7 +914,6 @@ export function Home() {
             <Shelf
               key={s.category.id}
               title={s.category.name}
-              subtitle="当前站点分类"
               actionLabel="查看全部"
               onAction={() =>
                 navigate({
@@ -719,12 +932,6 @@ export function Home() {
 
           {(hasContent || historyAvailable || favAvailable) && (
             <div className="row" style={{ justifyContent: 'center', marginTop: 18, gap: 10, flexWrap: 'wrap' }}>
-              <span className="home-refresh-note">
-                <RefreshCw size={12} />
-                {sourceCount} 个来源
-                {failedSites > 0 ? ` · ${failedSites} 个加载失败` : ''}
-                {updatedAt ? ` · 刷新于 ${timeAgo(updatedAt / 1000)}` : ''}
-              </span>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"

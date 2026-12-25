@@ -213,7 +213,7 @@ export function Browse({ siteId, categoryId, categoryName }: { siteId: number; c
         <StateView
           kind="empty"
           title="这个站点没有分类"
-          description="站点返回了空的分类列表。可以尝试刷新配置源或切换站点。"
+          description="站点返回了空的分类列表。"
           actions={
             <button type="button" className="btn btn-soft" data-focusable onClick={() => navigate({ name: 'sources' })}>
               前往配置源
@@ -263,7 +263,6 @@ export function Browse({ siteId, categoryId, categoryName }: { siteId: number; c
             <StateView
               kind="empty"
               title="该分类暂无内容"
-              description="换一个分类看看，或者稍后刷新重试。"
               actions={
                 <button type="button" className="btn btn-soft" data-focusable onClick={() => setReloadKey((k) => k + 1)}>
                   <RefreshCw size={16} />

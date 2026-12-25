@@ -9,6 +9,7 @@ mod error;
 mod media;
 mod model;
 mod net;
+mod pan;
 mod proxy;
 mod spider;
 mod util;
@@ -29,6 +30,12 @@ pub fn run() {
             let dir = base.join("SleeTV");
             let core = AppCore::initialize(dir).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
             let _ = core.app.set(app.handle().clone());
+            // Warm the embedded Guard Runtime + JavaSpider plugins in the background
+            // so the first title click is not blocked by JVM/plugin startup.
+            let warm = core.clone();
+            tauri::async_runtime::spawn(async move {
+                spider::prewarm(&warm).await;
+            });
             app.manage(core);
             Ok(())
         })
@@ -113,6 +120,12 @@ pub fn run() {
             commands::spider_runtime_start,
             commands::spider_runtime_stop,
             commands::spider_runtime_restart,
+            pan::pan_provider_list,
+            pan::pan_qr_start,
+            pan::pan_qr_poll,
+            pan::pan_qr_cancel,
+            pan::pan_logout,
+            pan::pan_save_cookie,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SleeTV");

@@ -139,10 +139,10 @@ export function FavoritesPage({ tab: initialTab }: { tab?: 'vod' | 'live' }) {
           <h1 className="page-title">片单</h1>
           <div className="page-sub">
             {loading
-              ? '正在加载片单…'
+              ? '加载中…'
               : tab === 'live'
-                ? `直播收藏 · ${items.length} 个频道`
-                : `影视片单 · ${items.length} 部作品 · 仅保存在本机`}
+                ? `${items.length} 个频道`
+                : `${items.length} 部作品`}
           </div>
         </div>
         <div className="page-head-actions">
@@ -210,11 +210,7 @@ export function FavoritesPage({ tab: initialTab }: { tab?: 'vod' | 'live' }) {
         <StateView
           kind="empty"
           title={tab === 'live' ? '片单里还没有直播频道' : '片单里还没有影视作品'}
-          description={
-            tab === 'live'
-              ? '在「直播」中点击频道右上角的星标即可收藏，常看的频道会出现在这里。'
-              : '在详情页或首页点击「加入片单」，喜欢的作品就会保存在这里（仅存储在本机）。'
-          }
+          description={tab === 'live' ? '在「直播」中点击星标即可收藏频道。' : '在详情页或首页点击「加入片单」即可收藏。'}
           actions={
             <button
               type="button"
@@ -430,8 +426,8 @@ export function HistoryPage() {
           <h1 className="page-title">观看历史</h1>
           <div className="page-sub">
             {loading
-              ? '正在加载历史记录…'
-              : `${grouped.length} 部作品 · ${total} 条记录 · 仅保存在本机`}
+              ? '加载中…'
+              : `${grouped.length} 部作品 · ${total} 条记录`}
           </div>
         </div>
         <div className="page-head-actions">
@@ -476,7 +472,7 @@ export function HistoryPage() {
         <StateView
           kind="empty"
           title="还没有观看记录"
-          description="播放过的影片会自动记录在这里，方便随时继续观看。"
+          description="播放过的影片会出现在这里。"
           actions={
             <button type="button" className="btn btn-primary" data-focusable data-autofocus onClick={() => navigate({ name: 'search' })}>
               <Play size={16} />

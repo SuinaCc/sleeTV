@@ -1,6 +1,7 @@
 import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { AlertTriangle, Film, Layers, Play, Search } from 'lucide-react';
 import { usePoster } from '../lib/poster';
+import { cancelDetailPrefetch, prefetchDetail } from '../lib/detailPrefetch';
 import { clamp, posterInitial, tintClass } from '../lib/format';
 import type { MediaItem } from '../types';
 
@@ -118,6 +119,9 @@ export function PosterCard({ item, onOpen, showSource, autoFocus, progress, badg
       data-focusable
       data-autofocus={autoFocus ? 'true' : undefined}
       onClick={() => onOpen(item)}
+      onFocus={() => prefetchDetail(item)}
+      onBlur={() => cancelDetailPrefetch(item)}
+      onPointerEnter={() => prefetchDetail(item)}
       onPointerMove={handleTiltMove}
       onPointerLeave={handleTiltLeave}
       aria-label={[item.title, item.year, item.remarks].filter(Boolean).join(' ')}

@@ -130,6 +130,7 @@ pub struct PlayLine {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Detail {
+    // Serializable so detail can be cached on disk across app restarts.
     pub item: MediaItem,
     pub description: String,
     pub lines: Vec<PlayLine>,

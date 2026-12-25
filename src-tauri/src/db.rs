@@ -179,6 +179,13 @@ CREATE TABLE IF NOT EXISTS telemetry_event (
   params_json TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS idx_telemetry_time ON telemetry_event(timestamp);
+CREATE TABLE IF NOT EXISTS pan_account (
+  provider TEXT PRIMARY KEY,
+  credential TEXT NOT NULL DEFAULT '',
+  extra TEXT NOT NULL DEFAULT '{}',
+  label TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
 "#;
 
 fn seed_external_profiles(conn: &Connection) -> rusqlite::Result<()> {

@@ -9,6 +9,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
+import { SelectMenu } from '../components/SelectMenu';
 import { LoadingBlock, Modal, Segmented, StateView } from '../components/ui';
 import { call, errorMessage, isTauri } from '../lib/ipc';
 import { posterInitial, tintClass } from '../lib/format';
@@ -652,19 +653,19 @@ export function Live({ channelId }: { channelId?: number }) {
       ) : (
         <div className="live-layout">
           <aside className="live-rail" aria-label="直播源与分组">
-            <select
-              className="select"
-              data-focusable
-              aria-label="选择直播源"
-              value={sourceId || ''}
-              onChange={(e) => selectSource(Number(e.target.value))}
-            >
-              {sources.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}（{s.channel_count}）
-                </option>
-              ))}
-            </select>
+            <SelectMenu
+              className="live-source-trigger"
+              ariaLabel="选择直播源"
+              title="直播源"
+              value={sourceId ? String(sourceId) : ''}
+              onChange={(v) => selectSource(Number(v))}
+              menuWidth={210}
+              options={sources.map((s) => ({
+                value: String(s.id),
+                label: s.name,
+                hint: `${s.channel_count} 频道`,
+              }))}
+            />
             <div className="live-rail-actions">
               <button type="button" className="btn btn-soft btn-sm" data-focusable onClick={() => setImportOpen(true)}>
                 <Plus size={14} />

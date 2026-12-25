@@ -49,7 +49,7 @@ pub async fn play_resolve(
             caches
                 .details
                 .get(&(site_id, item_key.clone().unwrap_or_default()))
-                .filter(|(t, _)| t.elapsed() < Duration::from_secs(300))
+                .filter(|(t, _)| t.elapsed() < Duration::from_secs(1800))
                 .map(|(_, d)| d.clone())
         };
         match cached {
@@ -142,6 +142,7 @@ async fn play_resolve_on_line(
         return Err(IpcError::new(codes::PLAY_URL_UNKNOWN, "播放地址为空"));
     }
     let runtime = spider::runtime_of(ctx);
+    let allow_local = runtime == SiteRuntime::JavaSpider;
     let (resolved, spider_headers): (String, Vec<(String, String)>) = match runtime {
         SiteRuntime::Maccms => {
             let u = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
@@ -194,7 +195,7 @@ async fn play_resolve_on_line(
         }
     }
     let ua = net::default_ua(core).await;
-    let opened = proxy::open_proxy_session(core, &resolved, headers, ua, ctx.tls_risk_acknowledged, 6 * 3600, false).await?;
+    let opened = proxy::open_proxy_session(core, &resolved, headers, ua, ctx.tls_risk_acknowledged, 6 * 3600, false, allow_local).await?;
     Ok(PlayResolveResult {
         proxy_url: Some(opened.proxy_url),
         session_id: Some(opened.session_id),
@@ -296,7 +297,7 @@ pub async fn live_channel_switch(
         });
     }
     let ua = net::default_ua(core).await;
-    let opened = proxy::open_proxy_session(core, &raw, source_headers, ua, false, 6 * 3600, false).await?;
+    let opened = proxy::open_proxy_session(core, &raw, source_headers, ua, false, 6 * 3600, false, false).await?;
     core.emit("live:channel-changed", json!({ "channel_id": target.id, "mode": mode, "success": true }));
     Ok(LivePlayback {
         channel: target,
@@ -721,7 +722,7 @@ async fn launch_external_inner(core: &Arc<AppCore>, input: ExternalLaunchInput) 
     let proxy_url = if let Some(p) = input.proxy_url.clone().filter(|s| !s.trim().is_empty()) {
         Some(p)
     } else if !headers.is_empty() || !input.ua.trim().is_empty() {
-        let opened = proxy::open_proxy_session(core, &raw_url, headers, ua, false, 6 * 3600, true).await?;
+        let opened = proxy::open_proxy_session(core, &raw_url, headers, ua, false, 6 * 3600, true, false).await?;
         Some(opened.proxy_url)
     } else {
         net::authorize_url(core, &raw_url, Zone::MediaPlayback).await?;

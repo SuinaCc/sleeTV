@@ -107,6 +107,7 @@ def main():
     # 4) Guard host + unpacker
     javac(classes + ";" + cp_full, classes, [
         os.path.join(ROOT, "src", "com", "sleettv", "guardhost", "GuardUnpacker.java"),
+        os.path.join(ROOT, "src", "com", "sleettv", "guardhost", "Pkcs7CompatProvider.java"),
         os.path.join(ROOT, "src", "com", "sleettv", "guardhost", "GuardHost.java"),
     ])
 
@@ -114,6 +115,18 @@ def main():
     shutil.rmtree(DIST, ignore_errors=True)
     os.makedirs(DIST, exist_ok=True)
     run([JAR, "cf", os.path.join(DIST, "guard-host.jar"), "-C", classes, "."])
+
+    # 5b) Tiny boot-classpath jar holding only the JCE PKCS7 padding alias Spis.
+    # SunJCE's provider loader is the bootstrap loader, which can only see
+    # -Xbootclasspath/a entries; putting the whole guard-host.jar there would
+    # hide the -cp libraries (org.json etc.) from GuardHost itself.
+    import zipfile
+
+    pkg_dir = os.path.join(classes, "com", "sleettv", "guardhost")
+    compat = sorted(n for n in os.listdir(pkg_dir) if n.startswith("Pkcs7CompatProvider") and n.endswith(".class"))
+    with zipfile.ZipFile(os.path.join(DIST, "pkcs7-compat.jar"), "w", zipfile.ZIP_DEFLATED) as zf:
+        for n in compat:
+            zf.write(os.path.join(pkg_dir, n), "com/sleettv/guardhost/" + n)
 
     os.makedirs(os.path.join(DIST, "lib", "d2j"), exist_ok=True)
     for p in lib_jars():

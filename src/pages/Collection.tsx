@@ -9,19 +9,26 @@ import {
   X,
 } from 'lucide-react';
 import { PosterCard, PosterMedia } from '../components/Poster';
+import { SelectMenu } from '../components/SelectMenu';
 import { LoadingBlock, PosterSkeletons, Segmented, StateView } from '../components/ui';
 import { errorMessage } from '../lib/ipc';
 import {
   COLLECTION_META,
+  FIXED_GENRES,
+  FIXED_REGIONS,
+  FIXED_YEARS,
   fetchCatalogPage,
   fetchCategories,
+  genreMatches,
+  genreOf,
   invalidateCategoryCache,
+  itemMatchesFilters,
   mergeMediaItems,
+  normalizeRegion,
   pageIsFolders,
   pickCategoriesForKind,
-  splitAreas,
+  sortCollectionItems,
   subCategoriesOf,
-  yearOf,
 } from '../lib/catalog';
 import { joinMeta } from '../lib/format';
 import { useStore } from '../store';
@@ -73,10 +80,29 @@ function readStoredFilters(kind: CollectionKind): Filters {
       Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
     const nums = (v: unknown): number[] =>
       Array.isArray(v) ? v.filter((x): x is number => typeof x === 'number' && Number.isFinite(x)) : [];
+    // Keep selections that exist in the fixed option lists; old dynamic values
+    // (e.g. "动作片" or "香港") are normalised onto their fixed equivalents.
+    const years = strs(p.years).filter((y) => FIXED_YEARS.includes(y));
+    const areas = Array.from(
+      new Set(strs(p.areas).map((a) => normalizeRegion(a)).filter((a) => FIXED_REGIONS.includes(a))),
+    );
+    const allowed = FIXED_GENRES[kind];
+    const genres = Array.from(
+      new Set(
+        strs(p.genres)
+          .map((g) => {
+            if (allowed.includes(g)) return g;
+            const core = genreOf(g);
+            if (allowed.includes(core)) return core;
+            return allowed.find((x) => genreMatches(g, x)) ?? '';
+          })
+          .filter(Boolean),
+      ),
+    );
     return {
-      years: strs(p.years),
-      areas: strs(p.areas),
-      genres: strs(p.genres),
+      years,
+      areas,
+      genres,
       sources: nums(p.sources),
       sort: p.sort === 'newest' ? 'newest' : 'default',
     };
@@ -93,18 +119,13 @@ function persistFilters(kind: CollectionKind, f: Filters): void {
   }
 }
 
-function sortByCount(map: Map<string, number>, desc: boolean): string[] {
-  return Array.from(map.entries())
-    .sort((a, b) => (desc ? b[1] - a[1] : a[1] - b[1]) || a[0].localeCompare(b[0], 'zh-CN'))
-    .map(([k]) => k);
-}
-
-function sortYearsDesc(map: Map<string, number>): string[] {
-  return Array.from(map.keys()).sort((a, b) => Number(b) - Number(a));
-}
-
-/** Load the first pages of one site for a content section. */
-async function loadSiteKind(site: SiteView, kind: CollectionKind): Promise<SourceState> {
+/** Load the first page of one site for a content section, streaming each stream as it arrives. */
+async function loadSiteKind(
+  site: SiteView,
+  kind: CollectionKind,
+  fresh: boolean,
+  onUpdate: (state: SourceState) => void,
+): Promise<SourceState> {
   const base: SourceState = {
     siteId: site.id,
     siteName: site.name,
@@ -114,7 +135,7 @@ async function loadSiteKind(site: SiteView, kind: CollectionKind): Promise<Sourc
   };
   let cats: Category[];
   try {
-    cats = await fetchCategories(site.id);
+    cats = await fetchCategories(site.id, fresh);
   } catch (e) {
     return { ...base, status: 'error', message: errorMessage(e) };
   }
@@ -125,7 +146,7 @@ async function loadSiteKind(site: SiteView, kind: CollectionKind): Promise<Sourc
   let anyOk = false;
   let lastError = '';
 
-  const pushStream = (cat: Category, items: MediaItem[], page: number, hasMore: boolean) => {
+  const addStream = (cat: Category, items: MediaItem[], page: number, hasMore: boolean) => {
     streams.push({
       id: `${site.id}:${cat.id}`,
       siteId: site.id,
@@ -134,11 +155,12 @@ async function loadSiteKind(site: SiteView, kind: CollectionKind): Promise<Sourc
       hasMore,
       items: items.filter((it) => !it.is_folder),
     });
+    onUpdate({ ...base, status: 'ok', streams: streams.slice() });
   };
 
-  for (const cat of picked) {
+  const loadCategory = async (cat: Category) => {
     try {
-      const first = await fetchCatalogPage(site.id, cat.id, 1, PAGE_SIZE);
+      const first = await fetchCatalogPage(site.id, cat.id, 1, PAGE_SIZE, fresh);
       anyOk = true;
       if (pageIsFolders(first.items)) {
         // TVBox folder category: the real lists live in its sub-categories.
@@ -147,7 +169,7 @@ async function loadSiteKind(site: SiteView, kind: CollectionKind): Promise<Sourc
           const subPages = await Promise.all(
             subs.map(async (sub) => {
               try {
-                const p = await fetchCatalogPage(site.id, sub.id, 1, PAGE_SIZE);
+                const p = await fetchCatalogPage(site.id, sub.id, 1, PAGE_SIZE, fresh);
                 return { sub, p };
               } catch {
                 return null;
@@ -155,23 +177,25 @@ async function loadSiteKind(site: SiteView, kind: CollectionKind): Promise<Sourc
             }),
           );
           for (const sp of subPages) {
-            if (sp) pushStream(sp.sub, sp.p.items, sp.p.page, sp.p.has_more);
+            if (sp) addStream(sp.sub, sp.p.items, sp.p.page, sp.p.has_more);
           }
-          continue;
+          return;
         }
       }
-      pushStream(cat, first.items, first.page, first.has_more);
+      addStream(cat, first.items, first.page, first.has_more);
     } catch (e) {
       lastError = errorMessage(e);
     }
-  }
+  };
+
+  await Promise.all(picked.map((cat) => loadCategory(cat)));
 
   if (!anyOk) return { ...base, status: 'error', message: lastError || '无法加载该来源的内容分类' };
   return { ...base, status: 'ok', streams };
 }
 
 export function Collection({ kind }: { kind: CollectionKind }) {
-  const { enabledSites, activeSite, navigate, catalogVersion, settings, setSetting, toast } = useStore();
+  const { enabledSites, activeSite, navigate, catalogVersion, settings, setSetting } = useStore();
   const meta = COLLECTION_META[kind];
   const view = settings.view_mode;
 
@@ -183,6 +207,7 @@ export function Collection({ kind }: { kind: CollectionKind }) {
   const [filters, setFilters] = useState<Filters>(() => readStoredFilters(kind));
   const jobRef = useRef(0);
   const loadingMoreRef = useRef(false);
+  const freshRef = useRef(false);
 
   // Sites that can contribute aggregated content.
   const candidateSites = useMemo(
@@ -210,9 +235,14 @@ export function Collection({ kind }: { kind: CollectionKind }) {
         streams: [],
       })),
     );
+    const fresh = freshRef.current;
+    freshRef.current = false;
     let remaining = candidateSites.length;
     for (const site of candidateSites) {
-      void loadSiteKind(site, kind).then((res) => {
+      void loadSiteKind(site, kind, fresh, (partial) => {
+        if (job !== jobRef.current) return;
+        setSources((prev) => prev.map((s) => (s.siteId === site.id ? partial : s)));
+      }).then((res) => {
         if (job !== jobRef.current) return;
         setSources((prev) => prev.map((s) => (s.siteId === site.id ? res : s)));
         remaining -= 1;
@@ -240,81 +270,33 @@ export function Collection({ kind }: { kind: CollectionKind }) {
     [sources],
   );
 
-  // ----- filter option data -----
-  const options = useMemo(() => {
-    const years = new Map<string, number>();
-    const areas = new Map<string, number>();
-    const genres = new Map<string, number>();
-    const sourceNames = new Map<number, string>();
-    for (const s of sources) {
-      if (s.status === 'ok' && s.streams.some((st) => st.items.length > 0)) sourceNames.set(s.siteId, s.siteName);
-    }
-    for (const it of merged) {
-      const y = yearOf(it);
-      if (y) years.set(y, (years.get(y) ?? 0) + 1);
-      for (const a of splitAreas(it.area)) areas.set(a, (areas.get(a) ?? 0) + 1);
-      const g = (it.category || '').trim();
-      if (g) genres.set(g, (genres.get(g) ?? 0) + 1);
-      if (!sourceNames.has(it.site_id)) sourceNames.set(it.site_id, it.site_name || '来源');
-      for (const r of it.alt_sources ?? []) {
-        if (!sourceNames.has(r.site_id)) sourceNames.set(r.site_id, r.site_name || '来源');
-      }
-    }
-    return {
-      years: sortYearsDesc(years),
-      areas: sortByCount(areas, true),
-      genres: sortByCount(genres, true),
-      sources: Array.from(sourceNames.entries())
-        .map(([id, name]) => ({ id, name }))
+  // ----- filter option data (fixed per section) -----
+  // Options never depend on which sources have answered: the panel renders
+  // instantly and keeps the same chips across loads.
+  const options = useMemo(
+    () => ({
+      years: FIXED_YEARS,
+      areas: FIXED_REGIONS,
+      genres: FIXED_GENRES[kind],
+      sources: enabledSites
+        .map((s) => ({ id: s.id, name: s.name }))
         .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
-    };
-  }, [merged, sources]);
+    }),
+    [kind, enabledSites],
+  );
 
-  // Prune selections that no longer exist once every source has settled.
+  // Drop source selections whose site is no longer enabled.
   useEffect(() => {
-    if (!settled) return;
+    const ids = new Set(options.sources.map((s) => s.id));
     setFilters((prev) => {
-      const years = prev.years.filter((v) => options.years.includes(v));
-      const areas = prev.areas.filter((v) => options.areas.includes(v));
-      const genres = prev.genres.filter((v) => options.genres.includes(v));
-      const srcIds = new Set(options.sources.map((s) => s.id));
-      const srcs = prev.sources.filter((v) => srcIds.has(v));
-      if (
-        years.length === prev.years.length &&
-        areas.length === prev.areas.length &&
-        genres.length === prev.genres.length &&
-        srcs.length === prev.sources.length
-      ) {
-        return prev;
-      }
-      return { ...prev, years, areas, genres, sources: srcs };
+      const next = prev.sources.filter((v) => ids.has(v));
+      return next.length === prev.sources.length ? prev : { ...prev, sources: next };
     });
-  }, [settled, options]);
+  }, [options.sources]);
 
   const filtered = useMemo(() => {
-    const f = filters;
-    let list = merged.filter((it) => {
-      if (f.years.length > 0) {
-        const y = yearOf(it);
-        if (!y || !f.years.includes(y)) return false;
-      }
-      if (f.areas.length > 0) {
-        const tokens = splitAreas(it.area);
-        if (!tokens.some((t) => f.areas.includes(t))) return false;
-      }
-      if (f.genres.length > 0) {
-        if (!f.genres.includes((it.category || '').trim())) return false;
-      }
-      if (f.sources.length > 0) {
-        const ids = new Set<number>([it.site_id, ...(it.alt_sources ?? []).map((r) => r.site_id)]);
-        if (!f.sources.some((id) => ids.has(id))) return false;
-      }
-      return true;
-    });
-    if (f.sort === 'newest') {
-      list = list.slice().sort((a, b) => (Number(yearOf(b)) || 0) - (Number(yearOf(a)) || 0));
-    }
-    return list;
+    const list = merged.filter((it) => itemMatchesFilters(it, filters));
+    return sortCollectionItems(list, filters.sort);
   }, [merged, filters]);
 
   const activeCount =
@@ -329,6 +311,7 @@ export function Collection({ kind }: { kind: CollectionKind }) {
 
   const reload = useCallback(() => {
     invalidateCategoryCache();
+    freshRef.current = true;
     setReloadKey((k) => k + 1);
   }, []);
 
@@ -365,13 +348,9 @@ export function Collection({ kind }: { kind: CollectionKind }) {
         }),
       })),
     );
-    const failed = results.filter((r) => r.error).length;
-    if (failed > 0) {
-      toast(`有 ${failed} 个来源的下一页加载失败，已保留当前内容`, 'error');
-    }
     loadingMoreRef.current = false;
     setLoadingMore(false);
-  }, [sources, toast]);
+  }, [sources]);
 
   const clearFilters = useCallback(() => {
     setFilters((prev) => ({ ...EMPTY_FILTERS, sort: prev.sort }));
@@ -394,29 +373,17 @@ export function Collection({ kind }: { kind: CollectionKind }) {
   const quickGenres = options.genres.slice(0, 6);
   const showQuickGenres = options.genres.length >= 2;
   const summaryParts: string[] = [];
-  if (loadingCount > 0) {
-    summaryParts.push(`正在汇总 ${sources.length - loadingCount}/${sources.length} 个来源…`);
-  }
+  if (loadingCount > 0) summaryParts.push('加载中…');
   if (merged.length > 0) {
-    summaryParts.push(`已加载 ${merged.length} 部`);
-    if (hasActiveFilters) summaryParts.push(`筛选后 ${filtered.length} 部`);
-    const contributing = options.sources.filter((s) =>
-      merged.some(
-        (it) =>
-          it.site_id === s.id || (it.alt_sources ?? []).some((r) => r.site_id === s.id && r.site_name === s.name),
-      ),
-    ).length;
-    if (contributing > 0) summaryParts.push(`${contributing} 个来源`);
-    if (hasMore) summaryParts.push('仍有更多内容');
+    summaryParts.push(hasActiveFilters ? `${filtered.length} / ${merged.length} 部` : `${merged.length} 部`);
   }
-  if (failedSources.length > 0) summaryParts.push(`${failedSources.length} 个来源加载失败`);
 
   const filterPanel = (
     <div className="filter-panel fade-in" id={`collection-filter-panel-${kind}`}>
       {options.years.length >= 2 && (
         <div className="filter-group">
           <div className="filter-group-label">年份</div>
-          <div className="filter-chips">
+          <div className="filter-chips is-row">
             {options.years.map((y) => {
               const on = filters.years.includes(y);
               return (
@@ -438,7 +405,7 @@ export function Collection({ kind }: { kind: CollectionKind }) {
       {options.areas.length >= 2 && (
         <div className="filter-group">
           <div className="filter-group-label">地区</div>
-          <div className="filter-chips">
+          <div className="filter-chips is-row">
             {options.areas.map((a) => {
               const on = filters.areas.includes(a);
               return (
@@ -459,7 +426,7 @@ export function Collection({ kind }: { kind: CollectionKind }) {
       )}
       {options.genres.length >= 2 && (
         <div className="filter-group">
-          <div className="filter-group-label">类型 / 题材</div>
+          <div className="filter-group-label">类型</div>
           <div className="filter-chips">
             {options.genres.map((g) => {
               const on = filters.genres.includes(g);
@@ -481,7 +448,7 @@ export function Collection({ kind }: { kind: CollectionKind }) {
       )}
       {options.sources.length >= 2 && (
         <div className="filter-group">
-          <div className="filter-group-label">来源站点</div>
+          <div className="filter-group-label">来源</div>
           <div className="filter-chips">
             {options.sources.map((s) => {
               const on = filters.sources.includes(s.id);
@@ -502,7 +469,6 @@ export function Collection({ kind }: { kind: CollectionKind }) {
         </div>
       )}
       <div className="filter-panel-foot">
-        <span className="filter-hint">同一维度多选取并集，不同维度之间取交集。筛选基于已加载的内容。</span>
         <div className="filter-panel-actions">
           <button
             type="button"
@@ -551,13 +517,12 @@ export function Collection({ kind }: { kind: CollectionKind }) {
         <div className="page-head">
           <div>
             <h1 className="page-title">{meta.heading}</h1>
-            <div className="page-sub">{meta.description}</div>
           </div>
         </div>
         <StateView
           kind="source-invalid"
           title="还没有可用的内容来源"
-          description="导入配置源并启用站点后，才能跨来源浏览电影、剧集和动漫。"
+          description="导入配置源并启用站点后即可浏览。"
           actions={
             <button
               type="button"
@@ -584,7 +549,6 @@ export function Collection({ kind }: { kind: CollectionKind }) {
       <div className="page-head">
         <div>
           <h1 className="page-title">{meta.heading}</h1>
-          <div className="page-sub">{meta.description}</div>
         </div>
         <div className="page-head-actions">
           <Segmented
@@ -641,20 +605,22 @@ export function Collection({ kind }: { kind: CollectionKind }) {
                 })}
             </div>
             <div className="collection-controls">
-              <label className="collection-sort">
-                <span className="sr-only">排序方式</span>
-                <select
-                  className="select"
-                  data-focusable
+              <div className="collection-sort">
+                <SelectMenu
+                  className="collection-sort-trigger"
+                  ariaLabel="排序方式"
+                  title="排序方式"
+                  menuWidth={148}
                   value={filters.sort}
-                  onChange={(e) =>
-                    setFilters((prev) => ({ ...prev, sort: e.target.value === 'newest' ? 'newest' : 'default' }))
+                  onChange={(v) =>
+                    setFilters((prev) => ({ ...prev, sort: v === 'newest' ? 'newest' : 'default' }))
                   }
-                >
-                  <option value="default">默认排序</option>
-                  <option value="newest">最新（年份）</option>
-                </select>
-              </label>
+                  options={[
+                    { value: 'default', label: '默认排序' },
+                    { value: 'newest', label: '最新（年份）' },
+                  ]}
+                />
+              </div>
               <button
                 type="button"
                 className={`btn btn-soft btn-sm filter-toggle${panelOpen ? ' is-active' : ''}`}
@@ -696,26 +662,7 @@ export function Collection({ kind }: { kind: CollectionKind }) {
           <div className="collection-summary" role="status" aria-live="polite">
             {loadingCount > 0 && <span className="spinner sm" aria-hidden="true" />}
             <span>{summaryParts.join(' · ') || '正在准备内容…'}</span>
-            {failedSources.length > 0 && (
-              <>
-                <span className="collection-summary-err" title={failedSources.map((s) => `${s.siteName}：${s.message ?? '失败'}`).join('\n')}>
-                  {failedSources.map((s) => s.siteName).join('、')} 加载失败
-                </span>
-                <button type="button" className="link-btn" data-focusable onClick={reload}>
-                  重试
-                </button>
-              </>
-            )}
           </div>
-          {failedSources.length > 0 && (
-            <ul className="collection-err-list">
-              {failedSources.map((s) => (
-                <li key={s.siteId}>
-                  <b>{s.siteName}</b>：{s.message || '加载失败'}
-                </li>
-              ))}
-            </ul>
-          )}
         </div>
       )}
 
@@ -726,7 +673,7 @@ export function Collection({ kind }: { kind: CollectionKind }) {
         <StateView
           kind="network"
           title={`暂时无法加载${meta.label}内容`}
-          description="所有来源都加载失败了，请检查网络或配置源后重试。"
+          description="请检查网络或配置源后重试。"
           actions={
             <>
               <button type="button" className="btn btn-primary" data-focusable data-autofocus onClick={reload}>
@@ -743,7 +690,6 @@ export function Collection({ kind }: { kind: CollectionKind }) {
         <StateView
           kind="empty"
           title={`当前来源没有「${meta.label}」内容分类`}
-          description="已启用站点的分类中没有找到对应的内容分类。你仍然可以按站点分类逐个浏览。"
           actions={
             <>
               {activeSite && (
@@ -767,7 +713,6 @@ export function Collection({ kind }: { kind: CollectionKind }) {
         <StateView
           kind="empty"
           title={`这些来源暂无${meta.label}内容`}
-          description="站点返回了空的内容列表。可以稍后刷新，或到配置源启用更多站点。"
           actions={
             <>
               <button type="button" className="btn btn-primary" data-focusable data-autofocus onClick={reload}>
@@ -784,7 +729,6 @@ export function Collection({ kind }: { kind: CollectionKind }) {
         <StateView
           kind="empty"
           title="没有符合筛选条件的作品"
-          description={`已加载 ${merged.length} 部${meta.label}，当前筛选条件下没有匹配项。可以移除部分条件，或清空筛选查看全部。`}
           actions={
             <>
               <button type="button" className="btn btn-primary" data-focusable data-autofocus onClick={clearFilters}>
@@ -835,7 +779,7 @@ export function Collection({ kind }: { kind: CollectionKind }) {
       {filtered.length > 0 && (hasMore || loadingCount > 0) && (
         <div className="load-more">
           {loadingMore || loadingCount > 0 ? (
-            <LoadingBlock label={loadingCount > 0 ? '正在汇总更多来源…' : '正在加载更多…'} />
+            <LoadingBlock label="加载中…" />
           ) : (
             <button type="button" className="btn btn-soft" data-focusable onClick={() => void loadMore()}>
               加载更多
@@ -844,9 +788,7 @@ export function Collection({ kind }: { kind: CollectionKind }) {
         </div>
       )}
       {filtered.length > 0 && !hasMore && loadingCount === 0 && (
-        <div className="end-note">
-          已显示全部 {filtered.length} 部{hasActiveFilters ? `（共加载 ${merged.length} 部）` : ''}
-        </div>
+        <div className="end-note">已显示全部 {filtered.length} 部</div>
       )}
     </div>
   );

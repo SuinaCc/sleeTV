@@ -79,8 +79,11 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 2px 2px 8px;
-  margin: 0 -2px;
+  /* Roomy padding so the focused pill's 1.035 scale + 3px focus ring are not
+     clipped by the scroll container (sidebar padding is 12px; -8px margin
+     borrows from it without shifting the content alignment). */
+  padding: 4px 8px 8px;
+  margin: 0 -8px;
   scrollbar-width: none;
 }
 .nav-list::-webkit-scrollbar {
@@ -112,6 +115,7 @@
   white-space: nowrap;
 }
 .nav-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -151,6 +155,14 @@
 }
 .nav-item.is-active:focus {
   color: var(--text-inverse);
+}
+/* Lift the hovered / focused / active pill above its neighbours so the
+   scaled edge and focus ring are never covered by adjacent items. */
+.nav-item:hover,
+.nav-item:focus-visible,
+.nav-item:focus,
+.nav-item.is-active {
+  z-index: 2;
 }
 .nav-item .nav-count {
   margin-left: auto;
@@ -578,7 +590,9 @@ html[data-reduce-motion='true'] .page-scroll {
 .page {
   position: relative;
   padding: 68px var(--content-padding-x) 56px;
-  max-width: 1760px;
+  /* Fill the window at any width (incl. 21:9 ultrawide / 4K) — no right-side gap. */
+  width: 100%;
+  max-width: none;
   min-height: 100%;
   animation: pageIn var(--dur-page) var(--ease-out-soft) both;
 }
@@ -629,19 +643,20 @@ html[data-reduce-motion='true'] .page-scroll {
    -------------------------------------------------------------------------- */
 .hero {
   position: relative;
-  height: clamp(340px, 44vh, 480px);
-  border-radius: 24px;
+  height: clamp(360px, 46vh, 520px);
+  border-radius: 26px;
   overflow: hidden;
   margin-bottom: 30px;
   background: var(--bg-surface);
   box-shadow: var(--shadow-card);
   isolation: isolate;
+  outline: none;
 }
 .hero-slide {
   position: absolute;
   inset: 0;
   opacity: 0;
-  transition: opacity 700ms var(--ease-standard);
+  transition: opacity 800ms var(--ease-standard);
   pointer-events: none;
 }
 .hero-slide.is-active {
@@ -649,19 +664,31 @@ html[data-reduce-motion='true'] .page-scroll {
 }
 .hero-media {
   position: absolute;
-  inset: -4%;
+  inset: 0;
   background-size: cover;
-  background-position: center 22%;
+  background-position: center 30%;
   background-color: var(--bg-surface);
-  transform: scale(1.04);
-  transition: transform 9s linear;
   will-change: transform;
 }
-.hero-slide.is-active .hero-media {
-  transform: scale(1.11);
+/* Real wide backdrop: fills the billboard and drifts slowly while visible. */
+.hero-media.is-wide {
+  inset: -2%;
+  transform: scale(1.02);
+  transition: transform 9s linear;
+}
+.hero-slide.is-active .hero-media.is-wide {
+  transform: scale(1.09);
+}
+/* Portrait-only cover: blurred ambient wash; the sharp poster sits on top. */
+.hero-media.is-ambient {
+  inset: -16%;
+  background-position: center 28%;
+  filter: blur(42px) saturate(1.35) brightness(0.62);
+  transform: scale(1.06);
 }
 html[data-reduce-motion='true'] .hero-media {
   transform: none;
+  transition: none;
 }
 .hero-fallback {
   position: absolute;
@@ -669,22 +696,38 @@ html[data-reduce-motion='true'] .hero-media {
   display: flex;
   align-items: center;
   justify-content: center;
+  filter: none;
 }
 .hero-media.hero-fallback {
   background-image: linear-gradient(150deg, var(--tint-a), var(--tint-b));
 }
-.hero-content {
-  animation: heroContentIn 460ms var(--ease-out-soft) both;
+.hero-poster-wrap {
+  position: absolute;
+  right: clamp(88px, 8vw, 140px);
+  top: 50%;
+  height: 76%;
+  aspect-ratio: 2 / 3;
+  transform: translateY(-50%) scale(0.97);
+  border-radius: 18px;
+  overflow: hidden;
+  z-index: 1;
+  background: var(--bg-surface);
+  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  transition: transform 700ms var(--ease-out-soft), opacity 700ms var(--ease-standard);
+  opacity: 0.001;
 }
-@keyframes heroContentIn {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.hero-slide.is-active .hero-poster-wrap {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+}
+.hero-poster {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 .hero-fallback .hero-glyph {
   font-size: 180px;
@@ -708,12 +751,24 @@ html[data-reduce-motion='true'] .hero-media {
   position: absolute;
   left: clamp(28px, 4.2vw, 56px);
   right: clamp(28px, 4.2vw, 56px);
-  bottom: clamp(28px, 4vw, 46px);
-  max-width: 660px;
+  bottom: clamp(30px, 4vw, 50px);
+  max-width: min(620px, 56%);
   display: flex;
   flex-direction: column;
   gap: 12px;
   pointer-events: none;
+  z-index: 2;
+  animation: heroContentIn 460ms var(--ease-out-soft) both;
+}
+@keyframes heroContentIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 .hero-content > * {
   pointer-events: auto;
@@ -765,28 +820,94 @@ html[data-reduce-motion='true'] .hero-media {
   margin-top: 6px;
   flex-wrap: wrap;
 }
-.hero-dots {
+
+/* ----- carousel controls: prev / dots with progress / next ----- */
+.hero-controls {
   position: absolute;
   right: clamp(28px, 4.2vw, 52px);
-  bottom: clamp(30px, 4vw, 48px);
+  bottom: clamp(22px, 3vw, 34px);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-scrim);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+.hero-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--text-on-media);
+  background: color-mix(in srgb, var(--p-white) 10%, transparent);
+  outline: none;
+  transition: background-color var(--dur-micro) var(--ease-standard), transform var(--dur-micro) var(--ease-spring),
+    box-shadow var(--dur-micro) var(--ease-standard);
+}
+.hero-arrow:hover {
+  background: color-mix(in srgb, var(--p-white) 22%, transparent);
+  transform: scale(1.06);
+}
+.hero-arrow:focus-visible,
+.hero-arrow:focus {
+  box-shadow: var(--shadow-focus);
+  transform: scale(1.1);
+}
+.hero-dots {
   display: flex;
   align-items: center;
   gap: 6px;
-  z-index: 2;
 }
 .hero-dot {
-  width: 20px;
-  height: 4px;
+  position: relative;
+  width: 18px;
+  height: 6px;
+  padding: 0;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--p-white) 38%, transparent);
-  transition: width var(--dur-page) var(--ease-out-soft), background-color var(--dur-page) var(--ease-standard);
+  background: color-mix(in srgb, var(--p-white) 32%, transparent);
+  overflow: hidden;
+  outline: none;
+  transition: width 420ms var(--ease-out-soft), background-color 420ms var(--ease-standard);
 }
 .hero-dot:hover {
-  background: color-mix(in srgb, var(--p-white) 64%, transparent);
+  background: color-mix(in srgb, var(--p-white) 60%, transparent);
+}
+.hero-dot:focus-visible,
+.hero-dot:focus {
+  box-shadow: var(--shadow-focus);
 }
 .hero-dot.is-active {
-  width: 34px;
+  width: 38px;
+  background: color-mix(in srgb, var(--p-white) 30%, transparent);
+}
+.hero-dot-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   background: var(--p-white);
+  transform-origin: left center;
+  animation: heroDotFill linear both;
+}
+.hero.is-paused .hero-dot-fill {
+  animation-play-state: paused;
+}
+@keyframes heroDotFill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+html[data-reduce-motion='true'] .hero-dot-fill {
+  animation: none;
+  transform: scaleX(1);
 }
 
 /* --------------------------------------------------------------------------
@@ -1778,6 +1899,18 @@ html[data-perf='true'] .modal-root {
   .hero-title {
     font-size: clamp(26px, 3.4vw, 42px);
   }
+  .hero-poster-wrap {
+    right: 72px;
+  }
+}
+
+@media (max-width: 980px) {
+  .hero-poster-wrap {
+    display: none;
+  }
+  .hero-content {
+    max-width: 100%;
+  }
 }
 
 @media (max-width: 760px) {
@@ -1790,14 +1923,13 @@ html[data-perf='true'] .modal-root {
   .hero-content {
     left: 20px;
     right: 20px;
-    bottom: 20px;
+    bottom: 68px;
   }
   .hero-desc {
     display: none;
   }
-  .hero-dots {
-    right: 20px;
-    top: 16px;
-    bottom: auto;
+  .hero-controls {
+    right: 16px;
+    bottom: 14px;
   }
 }

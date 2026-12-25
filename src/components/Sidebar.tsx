@@ -1,9 +1,11 @@
 import {
   Bookmark,
   Clapperboard,
+  Cloud,
   Database,
   Film,
   History as HistoryIcon,
+  MicVocal,
   PanelLeftClose,
   PanelLeftOpen,
   Play,
@@ -69,6 +71,14 @@ const GROUPS: NavGroup[] = [
         isActive: (r) => r.name === 'collection' && r.kind === 'series',
       },
       {
+        key: 'variety',
+        label: '综艺',
+        icon: MicVocal,
+        hint: '浏览全部来源的综艺',
+        route: { name: 'collection', kind: 'variety' },
+        isActive: (r) => r.name === 'collection' && r.kind === 'variety',
+      },
+      {
         key: 'anime',
         label: '动漫',
         icon: Sparkles,
@@ -96,6 +106,14 @@ const GROUPS: NavGroup[] = [
         hint: '继续观看与历史记录',
         route: { name: 'history' },
         isActive: (r) => r.name === 'history',
+      },
+      {
+        key: 'pan',
+        label: '网盘',
+        icon: Cloud,
+        hint: '扫码登录夸克 / UC / 阿里 / 百度网盘',
+        route: { name: 'pan' },
+        isActive: (r) => r.name === 'pan',
       },
       {
         key: 'live',

@@ -24,6 +24,15 @@ import {
 } from '../components/ui';
 import { call, errorCode, errorMessage, isTauri } from '../lib/ipc';
 import { formatBytes, formatDateTime, timeAgo } from '../lib/format';
+import {
+  SKIP_MODES,
+  SKIP_MODE_LABEL,
+  SPEED_OPTIONS,
+  formatRate,
+  readPlayerPrefs,
+  writePlayerPrefs,
+  type PlayerPrefs,
+} from '../lib/playback';
 import { useStore } from '../store';
 import type {
   Diagnostics,
@@ -329,6 +338,14 @@ export function Settings() {
       mountedRef.current = false;
     };
   }, []);
+
+  // ----- playback defaults (local player preferences) -----
+  const [playerPrefs, setPlayerPrefs] = useState<PlayerPrefs>(() => readPlayerPrefs());
+  const updatePlayerPrefs = (patch: Partial<PlayerPrefs>, message: string) => {
+    const next = writePlayerPrefs(patch);
+    setPlayerPrefs(next);
+    toast(message, 'success');
+  };
 
   // ----- default UA -----
   const [ua, setUa] = useState(settings.default_ua || '');
@@ -655,7 +672,7 @@ export function Settings() {
           <div className="setting-row">
             <div className="setting-text">
               <div className="setting-label">浏览视图</div>
-              <div className="setting-desc">站点浏览页的默认展示方式：大幅海报墙，或更紧凑的列表。可随时在浏览页内切换。</div>
+              <div className="setting-desc">电影、剧集、动漫浏览页的默认展示方式：大幅海报墙，或更紧凑的列表。可随时在浏览页内切换。</div>
             </div>
             <div className="setting-control">
               <Segmented
@@ -770,6 +787,76 @@ export function Settings() {
                 checked={settings.resume_prompt}
                 label="继续播放提示"
                 onChange={(next) => void setSetting('resume_prompt', next)}
+              />
+            </div>
+          </div>
+
+          <div className="setting-row">
+            <div className="setting-text">
+              <div className="setting-label">默认倍速</div>
+              <div className="setting-desc">
+                首次播放某部作品时使用的速度。在播放器内调整后会按作品单独记住；切换来源、线路或下一集时保持当前倍速。
+              </div>
+            </div>
+            <div className="setting-control">
+              <div className="pref-chips" role="radiogroup" aria-label="默认倍速">
+                {SPEED_OPTIONS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    role="radio"
+                    aria-checked={playerPrefs.defaultRate === s}
+                    className={`chip-btn${playerPrefs.defaultRate === s ? ' is-active' : ''}`}
+                    data-focusable
+                    onClick={() =>
+                      updatePlayerPrefs(
+                        { defaultRate: s },
+                        `默认倍速已设为 ${formatRate(s)}${s === 1 ? '（正常）' : ''}`,
+                      )
+                    }
+                  >
+                    {formatRate(s)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="setting-row">
+            <div className="setting-text">
+              <div className="setting-label">默认片头跳过</div>
+              <div className="setting-desc">
+                对没有单独设置的作品生效：关闭不处理；提示会在播放到片头区间时显示「跳过片头」按钮；自动会在进入区间时直接跳过。
+                每部作品的片头 / 片尾时间与方式可在播放器的「跳过」面板中单独设置。
+              </div>
+            </div>
+            <div className="setting-control">
+              <Segmented
+                ariaLabel="默认片头跳过"
+                value={playerPrefs.defaultIntroMode}
+                onChange={(v) =>
+                  updatePlayerPrefs({ defaultIntroMode: v }, `默认片头跳过已设为「${SKIP_MODE_LABEL[v]}」`)
+                }
+                options={SKIP_MODES.map((m) => ({ value: m, label: SKIP_MODE_LABEL[m] }))}
+              />
+            </div>
+          </div>
+
+          <div className="setting-row">
+            <div className="setting-text">
+              <div className="setting-label">默认片尾跳过</div>
+              <div className="setting-desc">
+                播放到片尾区间时：提示会显示「跳过片尾」按钮，自动会跳过片尾并播放下一集（已是最后一集时结束本集）。
+              </div>
+            </div>
+            <div className="setting-control">
+              <Segmented
+                ariaLabel="默认片尾跳过"
+                value={playerPrefs.defaultOutroMode}
+                onChange={(v) =>
+                  updatePlayerPrefs({ defaultOutroMode: v }, `默认片尾跳过已设为「${SKIP_MODE_LABEL[v]}」`)
+                }
+                options={SKIP_MODES.map((m) => ({ value: m, label: SKIP_MODE_LABEL[m] }))}
               />
             </div>
           </div>

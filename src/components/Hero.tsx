@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Info, Play } from 'lucide-react';
+import { BookmarkCheck, BookmarkPlus, Info, Play } from 'lucide-react';
 import { usePoster } from '../lib/poster';
 import { posterInitial, tintClass } from '../lib/format';
 import type { MediaItem } from '../types';
@@ -24,9 +24,13 @@ export interface HeroProps {
   items: MediaItem[];
   onPlay: (item: MediaItem) => void;
   onDetails: (item: MediaItem) => void;
+  /** Whether a work is already in the user's 片单. */
+  isFavorited?: (item: MediaItem) => boolean;
+  /** Add/remove the current work from 片单. */
+  onToggleFavorite?: (item: MediaItem) => void;
 }
 
-export function Hero({ items, onPlay, onDetails }: HeroProps) {
+export function Hero({ items, onPlay, onDetails, isFavorited, onToggleFavorite }: HeroProps) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
 
@@ -47,6 +51,7 @@ export function Hero({ items, onPlay, onDetails }: HeroProps) {
   const safeIndex = Math.min(index, items.length - 1);
   const item = items[safeIndex];
   const id = `${item.site_id}:${item.key}`;
+  const favorited = Boolean(isFavorited?.(item));
 
   return (
     <section
@@ -92,6 +97,18 @@ export function Hero({ items, onPlay, onDetails }: HeroProps) {
             <Play size={19} fill="currentColor" />
             播放
           </button>
+          {onToggleFavorite && (
+            <button
+              type="button"
+              className={`btn btn-glass btn-lg${favorited ? ' is-active' : ''}`}
+              data-focusable
+              aria-pressed={favorited}
+              onClick={() => onToggleFavorite(item)}
+            >
+              {favorited ? <BookmarkCheck size={19} /> : <BookmarkPlus size={19} />}
+              {favorited ? '已在片单' : '加入片单'}
+            </button>
+          )}
           <button type="button" className="btn btn-glass btn-lg" data-focusable onClick={() => onDetails(item)}>
             <Info size={19} />
             详情

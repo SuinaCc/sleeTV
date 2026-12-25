@@ -7,6 +7,7 @@ import { ConfirmHost, Modal, Spinner, StateView, ToastHost } from './components/
 import { call, isTauri, listenEvent } from './lib/ipc';
 import { installSpatialNavigation, restoreFocusToPage } from './lib/spatial';
 import { Browse } from './pages/Browse';
+import { Collection } from './pages/Collection';
 import { DetailPage } from './pages/Detail';
 import { Home } from './pages/Home';
 import { FavoritesPage, HistoryPage } from './pages/Library';
@@ -15,21 +16,23 @@ import { Onboarding } from './pages/Onboarding';
 import { Search } from './pages/Search';
 import { Settings } from './pages/Settings';
 import { Sources } from './pages/Sources';
-import { parseRoute, useStore } from './store';
+import { parseRoute, serializeRoute, useStore } from './store';
 import type { Route } from './types';
 
 function routeLabel(r: Route | null): string {
   switch (r?.name) {
     case 'browse':
-      return '站点浏览';
+      return '站点分类';
+    case 'collection':
+      return r.kind === 'movie' ? '电影' : r.kind === 'series' ? '剧集' : '动漫';
     case 'detail':
-      return '影片详情';
+      return '作品详情';
     case 'search':
       return '搜索';
     case 'live':
       return '直播';
     case 'favorites':
-      return '收藏';
+      return '片单';
     case 'history':
       return '观看历史';
     case 'sources':
@@ -38,7 +41,7 @@ function routeLabel(r: Route | null): string {
       return '设置';
     case 'home':
     default:
-      return '首页';
+      return '现在观看';
   }
 }
 
@@ -54,6 +57,8 @@ function renderRoute(route: Route) {
       return <Home />;
     case 'browse':
       return <Browse siteId={route.siteId} categoryId={route.categoryId} categoryName={route.categoryName} />;
+    case 'collection':
+      return <Collection kind={route.kind} />;
     case 'search':
       return <Search initialKeyword={route.keyword} initialSiteKey={route.siteKey} />;
     case 'detail':
@@ -146,11 +151,24 @@ export default function App() {
     back,
     player,
     flushPlayer,
+    settings,
   } = useStore();
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const closingRef = useRef(false);
   const [recoveryDismissed, setRecoveryDismissed] = useState(false);
+  const scrollMemoryRef = useRef<Map<string, number>>(new Map());
+  const lastScrollRef = useRef(0);
+  const prevRouteKeyRef = useRef('');
+  const userScrolledRef = useRef(false);
+
+  const handlePageScroll = () => {
+    const el = scrollRef.current;
+    if (el) lastScrollRef.current = el.scrollTop;
+  };
+  const markUserScroll = () => {
+    userScrolledRef.current = true;
+  };
 
   // tvOS-style spatial keyboard navigation (arrow keys move focus geometrically).
   useEffect(() => installSpatialNavigation(), []);
@@ -187,10 +205,31 @@ export default function App() {
     };
   }, [flushPlayer]);
 
-  // Reset page scroll on every navigation.
+  // Remember each page's scroll position and restore it when the user returns
+  // (e.g. back from a detail page or re-entering a browse section).
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = 0;
+    if (!el) return;
+    const key = serializeRoute(route);
+    const prevKey = prevRouteKeyRef.current;
+    if (prevKey && prevKey !== key) scrollMemoryRef.current.set(prevKey, lastScrollRef.current);
+    prevRouteKeyRef.current = key;
+    const saved = scrollMemoryRef.current.get(key) ?? 0;
+    userScrolledRef.current = false;
+    el.scrollTop = saved;
+    let retry = 0;
+    if (saved > 0) {
+      // Content may still be loading (skeleton grids are shorter than the
+      // final layout), so retry once shortly after unless the user scrolled.
+      retry = window.setTimeout(() => {
+        if (userScrolledRef.current) return;
+        if (el.scrollTop >= saved - 2) return;
+        el.scrollTop = saved;
+      }, 320);
+    }
+    return () => {
+      if (retry) window.clearTimeout(retry);
+    };
   }, [navKey]);
 
   // Restore a sensible focus target after navigation / after the player closes.
@@ -283,12 +322,19 @@ export default function App() {
   };
 
   return (
-    <div className="app">
+    <div className={`app${settings.sidebar_collapsed ? ' is-sidebar-collapsed' : ''}`}>
       <div className="app-ambient" />
       <Sidebar />
       <main className="app-main">
         <TopBar />
-        <div className="page-scroll" ref={scrollRef}>
+        <div
+          className="page-scroll"
+          ref={scrollRef}
+          onScroll={handlePageScroll}
+          onWheel={markUserScroll}
+          onTouchMove={markUserScroll}
+          onKeyDown={markUserScroll}
+        >
           <div key={navKey}>{renderRoute(route)}</div>
         </div>
       </main>

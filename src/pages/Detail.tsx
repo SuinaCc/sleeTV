@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   AppWindow,
   ArrowLeft,
+  BookmarkCheck,
+  BookmarkPlus,
+  Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
-  Heart,
-  Layers,
   Play,
   RefreshCw,
+  Server,
 } from 'lucide-react';
 import { ExternalLaunch } from '../components/ExternalLaunch';
 import { PosterMedia } from '../components/Poster';
@@ -15,8 +19,14 @@ import { LoadingBlock, StateView } from '../components/ui';
 import { call, errorMessage } from '../lib/ipc';
 import { formatTime, isFinished, joinMeta, progressRatio, tintClass } from '../lib/format';
 import { usePoster } from '../lib/poster';
+import {
+  patchTitleMemory,
+  readTitleMemory,
+  sourceMemoryOf,
+  type TitleMemory,
+} from '../lib/playback';
 import { useStore } from '../store';
-import type { Detail, Favorite, MediaItem, Page, WatchHistory } from '../types';
+import type { Detail, Favorite, MediaItem, Page, PlayLine, SiteRef, WatchHistory } from '../types';
 
 export interface DetailPageProps {
   siteId: number;
@@ -25,71 +35,258 @@ export interface DetailPageProps {
   autoPlay?: boolean;
 }
 
+/** Long series are split into pages of this many episodes (e.g. 1–50, 51–100). */
+const EP_CHUNK = 50;
+
+interface SourceEntry {
+  /** `${siteId}:${itemKey}` */
+  key: string;
+  siteId: number;
+  itemKey: string;
+  siteKey: string;
+  siteName: string;
+  sourceId: number;
+  sourceName: string;
+  lineCount?: number;
+  episodeCount?: number;
+  status?: 'loading' | 'error';
+}
+
+function sourceKey(siteId: number, itemKey: string): string {
+  return `${siteId}:${itemKey}`;
+}
+
+function toAltRefs(pool: SourceEntry[], activeSiteId: number, activeItemKey: string): SiteRef[] {
+  return pool
+    .filter((e) => !(e.siteId === activeSiteId && e.itemKey === activeItemKey))
+    .map((e) => ({
+      source_id: e.sourceId,
+      source_name: e.sourceName,
+      site_id: e.siteId,
+      site_name: e.siteName,
+      item_key: e.itemKey,
+    }));
+}
+
+function maxEpisodes(lines: PlayLine[]): number {
+  return lines.reduce((m, l) => Math.max(m, l.episodes.length), 0);
+}
+
+/** Merge a loaded detail (and its known alt sources) into the source pool; the active source moves first. */
+function mergeSourcePool(
+  prev: SourceEntry[],
+  item: MediaItem,
+  lines: PlayLine[],
+  isActiveSource: boolean,
+): SourceEntry[] {
+  const next = prev.map((e) => ({ ...e }));
+  const activeKey = sourceKey(item.site_id, item.key);
+
+  const upsert = (
+    ref: {
+      site_id: number;
+      item_key: string;
+      site_key?: string;
+      site_name?: string;
+      source_name?: string;
+      source_id?: number;
+    },
+    active: boolean,
+    lineCount?: number,
+    episodeCount?: number,
+  ) => {
+    const key = sourceKey(ref.site_id, ref.item_key);
+    const idx = next.findIndex((e) => e.key === key);
+    const kept = idx >= 0 ? next[idx] : null;
+    const entry: SourceEntry = {
+      key,
+      siteId: ref.site_id,
+      itemKey: ref.item_key,
+      siteKey: ref.site_key ?? kept?.siteKey ?? '',
+      siteName: ref.site_name || kept?.siteName || `站点 ${ref.site_id}`,
+      sourceId: ref.source_id ?? kept?.sourceId ?? 0,
+      sourceName: ref.source_name ?? kept?.sourceName ?? '',
+      lineCount: active ? lineCount ?? kept?.lineCount : kept?.lineCount,
+      episodeCount: active ? episodeCount ?? kept?.episodeCount : kept?.episodeCount,
+    };
+    if (idx >= 0) next[idx] = entry;
+    else next.push(entry);
+  };
+
+  upsert(
+    {
+      site_id: item.site_id,
+      item_key: item.key,
+      site_key: item.site_key,
+      site_name: item.site_name,
+      source_name: item.source_name,
+      source_id: item.source_id,
+    },
+    isActiveSource,
+    isActiveSource ? lines.length : undefined,
+    isActiveSource ? maxEpisodes(lines) : undefined,
+  );
+  for (const a of item.alt_sources ?? []) {
+    if (sourceKey(a.site_id, a.item_key) === activeKey) continue;
+    upsert(a, false);
+  }
+  const ai = next.findIndex((e) => e.key === activeKey);
+  if (ai > 0) {
+    const [cur] = next.splice(ai, 1);
+    next.unshift(cur);
+  }
+  return next;
+}
+
+/** Choose the initial 线路/集数 from this source's history, else remembered line, else first. */
+function pickInitialSelection(
+  d: Detail,
+  mem: TitleMemory | null,
+  h: WatchHistory | null,
+): { li: number; ei: number } {
+  const lines = d.lines;
+  if (lines.length === 0) return { li: 0, ei: 0 };
+  if (h) {
+    const li = Math.max(0, Math.min(h.line_index, lines.length - 1));
+    const eps = lines[li]?.episodes.length ?? 0;
+    const ei = Math.max(0, Math.min(h.episode_index, Math.max(0, eps - 1)));
+    return { li, ei };
+  }
+  let li = 0;
+  if (mem) {
+    if (mem.lineName) {
+      const byName = lines.findIndex((l) => l.name === mem.lineName);
+      if (byName >= 0) li = byName;
+      else if (typeof mem.lineIndex === 'number' && mem.lineIndex >= 0 && mem.lineIndex < lines.length) li = mem.lineIndex;
+    } else if (typeof mem.lineIndex === 'number' && mem.lineIndex >= 0 && mem.lineIndex < lines.length) {
+      li = mem.lineIndex;
+    }
+  }
+  return { li, ei: 0 };
+}
+
 export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPageProps) {
   const { openPlayer, navigate, back, toast, bumpLibrary, libraryVersion } = useStore();
   const [detail, setDetail] = useState<Detail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const [hist, setHist] = useState<WatchHistory | null>(null);
-  const [favorited, setFavorited] = useState(false);
+  const [histAll, setHistAll] = useState<WatchHistory[]>([]);
+  const [favs, setFavs] = useState<Favorite[]>([]);
   const [favBusy, setFavBusy] = useState(false);
+  const [pool, setPool] = useState<SourceEntry[]>([]);
   const [selectedLine, setSelectedLine] = useState(0);
   const [selectedEpisode, setSelectedEpisode] = useState(0);
+  const [epRange, setEpRange] = useState(0);
   const [descExpanded, setDescExpanded] = useState(false);
   const [extOpen, setExtOpen] = useState(false);
+  const [switchingTo, setSwitchingTo] = useState<string | null>(null);
 
   const autoPlayedRef = useRef(false);
   const openPlayerRef = useRef(openPlayer);
   openPlayerRef.current = openPlayer;
+  const seedRef = useRef(seedItem);
+  seedRef.current = seedItem;
+  const detailRef = useRef(detail);
+  detailRef.current = detail;
+  const histAllRef = useRef(histAll);
+  histAllRef.current = histAll;
+  const poolRef = useRef(pool);
+  poolRef.current = pool;
+  const switchingRef = useRef(false);
 
   const item: MediaItem | null = detail?.item ?? seedItem ?? null;
   const ambientUrl = item?.backdrop_url || item?.cover_url || '';
-  const { src: ambientSrc } = usePoster(ambientUrl, siteId);
+  const { src: ambientSrc } = usePoster(ambientUrl, item?.site_id ?? siteId);
 
-  // Load detail + history + favorite state.
+  // Load detail + history + favorite state. Restores the remembered source when it
+  // is among the known sources of this title.
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
     setDetail(null);
-    setHist(null);
+    setPool([]);
+    setHistAll([]);
     setSelectedLine(0);
     setSelectedEpisode(0);
+    setEpRange(0);
     setDescExpanded(false);
     (async () => {
       try {
-        const [d, histPage, favPage] = await Promise.all([
-          call<Detail>('vod_detail', { siteId, itemKey }),
+        let d = await call<Detail>('vod_detail', { siteId, itemKey });
+        if (cancelled) return;
+        const [histPage, favPage] = await Promise.all([
           call<Page<WatchHistory>>('history_list', { page: 1, pageSize: 200 }).catch(() => null),
           call<Page<Favorite>>('favorite_list', { targetType: 'vod', page: 1, pageSize: 500 }).catch(() => null),
         ]);
         if (cancelled) return;
-        setDetail(d);
-        const h = histPage?.items.find((x) => x.item.site_id === siteId && x.item.key === itemKey) ?? null;
-        setHist(h);
-        let li = 0;
-        let ei = 0;
-        if (h) {
-          li = Math.max(0, Math.min(h.line_index, Math.max(0, d.lines.length - 1)));
-          const eps = d.lines[li]?.episodes.length ?? 0;
-          ei = Math.max(0, Math.min(h.episode_index, Math.max(0, eps - 1)));
-          setSelectedLine(li);
-          setSelectedEpisode(ei);
+
+        // Build the source pool from the search-result seed (may carry alt sources) + detail.
+        let nextPool: SourceEntry[] = [];
+        const seed = seedRef.current;
+        if (seed) nextPool = mergeSourcePool(nextPool, seed, [], false);
+        nextPool = mergeSourcePool(nextPool, d.item, d.lines, true);
+
+        // Restore the remembered source if it differs from the requested one.
+        let restoredFromMemory = false;
+        const mem0 = readTitleMemory(d.item);
+        const activeKey0 = sourceKey(d.item.site_id, d.item.key);
+        if (mem0?.source) {
+          const memKey = sourceKey(mem0.source.site_id, mem0.source.item_key);
+          if (memKey !== activeKey0 && nextPool.some((e) => e.key === memKey)) {
+            try {
+              const d2 = await call<Detail>('vod_detail', {
+                siteId: mem0.source.site_id,
+                itemKey: mem0.source.item_key,
+              });
+              if (cancelled) return;
+              d = d2;
+              nextPool = mergeSourcePool(nextPool, d2.item, d2.lines, true);
+              restoredFromMemory = true;
+            } catch {
+              /* remembered source failed to load: keep the requested source */
+            }
+          }
         }
-        setFavorited(Boolean(favPage?.items.some((f) => f.target_type === 'vod' && f.site_id === siteId && f.item_key === itemKey)));
+
+        const histItems = histPage?.items ?? [];
+        setHistAll(histItems);
+        setFavs(favPage?.items ?? []);
+        setDetail(d);
+        setPool(nextPool);
+
+        const h = histItems.find((x) => x.item.site_id === d.item.site_id && x.item.key === d.item.key) ?? null;
+        const sel = pickInitialSelection(d, readTitleMemory(d.item), h);
+        setSelectedLine(sel.li);
+        setSelectedEpisode(sel.ei);
+        setEpRange(Math.floor(sel.ei / EP_CHUNK));
+
+        if (restoredFromMemory) {
+          toast(`已恢复上次使用的来源：${d.item.site_name || d.item.site_key}`, 'info');
+        }
+
         if (autoPlay && !autoPlayedRef.current) {
           autoPlayedRef.current = true;
-          const line = d.lines[li];
+          const line = d.lines[sel.li];
           if (line && line.episodes.length > 0) {
-            const pos = h && h.line_index === li && h.episode_index === ei && !isFinished(h.position_sec, h.duration_sec) ? h.position_sec : 0;
+            const pos =
+              h && h.line_index === sel.li && h.episode_index === sel.ei && !isFinished(h.position_sec, h.duration_sec)
+                ? h.position_sec
+                : 0;
+            patchTitleMemory(d.item, {
+              source: sourceMemoryOf(d.item),
+              lineIndex: sel.li,
+              lineName: line.name,
+            });
             openPlayerRef.current({
               kind: 'vod',
               item: d.item,
-              lineIndex: li,
-              episodeIndex: ei,
+              lineIndex: sel.li,
+              episodeIndex: sel.ei,
               startPosition: pos,
               detail: d,
+              altSources: toAltRefs(nextPool, d.item.site_id, d.item.key),
               skipResumePrompt: pos > 0,
             });
           }
@@ -103,71 +300,199 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
     return () => {
       cancelled = true;
     };
-  }, [siteId, itemKey, reloadKey, autoPlay]);
+  }, [siteId, itemKey, reloadKey, autoPlay, toast]);
 
-  // Refresh history markers quietly when the player closes (libraryVersion changes).
+  // Refresh history markers + 片单 state quietly when the player closes or 片单 changes.
   useEffect(() => {
     if (!detail) return;
     let cancelled = false;
-    call<Page<WatchHistory>>('history_list', { page: 1, pageSize: 200 })
-      .then((p) => {
+    Promise.all([
+      call<Page<WatchHistory>>('history_list', { page: 1, pageSize: 200 }).catch(() => null),
+      call<Page<Favorite>>('favorite_list', { targetType: 'vod', page: 1, pageSize: 500 }).catch(() => null),
+    ])
+      .then(([hp, fp]) => {
         if (cancelled) return;
-        setHist(p.items.find((x) => x.item.site_id === siteId && x.item.key === itemKey) ?? null);
+        if (hp) setHistAll(hp.items);
+        if (fp) setFavs(fp.items);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [libraryVersion, detail, siteId, itemKey]);
+  }, [libraryVersion, detail]);
+
+  const hist = useMemo(() => {
+    if (!detail) return null;
+    return (
+      histAll.find((x) => x.item.site_id === detail.item.site_id && x.item.key === detail.item.key) ?? null
+    );
+  }, [histAll, detail]);
 
   const lines = detail?.lines ?? [];
-  const line = lines[selectedLine] ?? null;
+  const safeLine = Math.max(0, Math.min(selectedLine, Math.max(0, lines.length - 1)));
+  const line = lines[safeLine] ?? null;
   const episodes = line?.episodes ?? [];
 
-  const initialPos = useCallback(
-    (li: number, ei: number): number => {
-      if (!hist) return 0;
-      if (hist.line_index !== li || hist.episode_index !== ei) return 0;
-      if (!(hist.position_sec > 0)) return 0;
-      if (isFinished(hist.position_sec, hist.duration_sec)) return 0;
-      return hist.position_sec;
-    },
-    [hist],
+  const rangeCount = Math.max(1, Math.ceil(episodes.length / EP_CHUNK));
+  const safeRange = Math.max(0, Math.min(epRange, rangeCount - 1));
+  const ranges = useMemo(() => {
+    const out: Array<{ index: number; start: number; end: number }> = [];
+    for (let i = 0; i < rangeCount; i++) {
+      out.push({ index: i, start: i * EP_CHUNK + 1, end: Math.min(episodes.length, (i + 1) * EP_CHUNK) });
+    }
+    return out;
+  }, [rangeCount, episodes.length]);
+  const visibleEpisodes = useMemo(
+    () =>
+      episodes
+        .map((ep, ei) => ({ ep, ei }))
+        .slice(safeRange * EP_CHUNK, safeRange * EP_CHUNK + EP_CHUNK),
+    [episodes, safeRange],
   );
 
-  const play = useCallback(
-    (li: number, ei: number) => {
-      if (!item || !detail) return;
-      if (!detail.lines[li] || !detail.lines[li].episodes[ei]) return;
-      openPlayer({
-        kind: 'vod',
-        item,
-        lineIndex: li,
-        episodeIndex: ei,
-        startPosition: initialPos(li, ei),
-        detail,
+  const initialPos = (li: number, ei: number): number => {
+    if (!hist) return 0;
+    if (hist.line_index !== li || hist.episode_index !== ei) return 0;
+    if (!(hist.position_sec > 0)) return 0;
+    if (isFinished(hist.position_sec, hist.duration_sec)) return 0;
+    return hist.position_sec;
+  };
+
+  const play = (li: number, ei: number) => {
+    const d = detailRef.current;
+    if (!d) return;
+    const l = d.lines[li];
+    if (!l || !l.episodes[ei]) return;
+    patchTitleMemory(d.item, {
+      source: sourceMemoryOf(d.item),
+      lineIndex: li,
+      lineName: l.name,
+    });
+    openPlayer({
+      kind: 'vod',
+      item: d.item,
+      lineIndex: li,
+      episodeIndex: ei,
+      startPosition: initialPos(li, ei),
+      detail: d,
+      altSources: toAltRefs(poolRef.current, d.item.site_id, d.item.key),
+    });
+  };
+
+  const switchLine = (i: number) => {
+    if (!detail || i === safeLine) return;
+    const nextLine = detail.lines[i];
+    if (!nextLine) return;
+    const nextEps = nextLine.episodes.length;
+    const nextEi = nextEps > 0 ? Math.min(selectedEpisode, nextEps - 1) : 0;
+    setSelectedLine(i);
+    setSelectedEpisode(nextEi);
+    setEpRange(Math.floor(nextEi / EP_CHUNK));
+    patchTitleMemory(detail.item, {
+      source: sourceMemoryOf(detail.item),
+      lineIndex: i,
+      lineName: nextLine.name,
+    });
+    toast(`已切换到线路：${nextLine.name || `线路 ${i + 1}`}`, 'info');
+  };
+
+  const switchSource = async (entry: SourceEntry) => {
+    const d = detailRef.current;
+    if (!d || switchingRef.current) return;
+    if (entry.key === sourceKey(d.item.site_id, d.item.key)) return;
+    switchingRef.current = true;
+    setSwitchingTo(entry.key);
+    setPool((prev) => prev.map((e) => (e.key === entry.key ? { ...e, status: 'loading' } : e)));
+    try {
+      const d2 = await call<Detail>('vod_detail', { siteId: entry.siteId, itemKey: entry.itemKey });
+      const nextPool = mergeSourcePool(poolRef.current, d2.item, d2.lines, true);
+      setDetail(d2);
+      setPool(nextPool);
+      setDescExpanded(false);
+      const h =
+        histAllRef.current.find(
+          (x) => x.item.site_id === d2.item.site_id && x.item.key === d2.item.key,
+        ) ?? null;
+      const sel = pickInitialSelection(d2, readTitleMemory(d2.item), h);
+      setSelectedLine(sel.li);
+      setSelectedEpisode(sel.ei);
+      setEpRange(Math.floor(sel.ei / EP_CHUNK));
+      patchTitleMemory(d2.item, {
+        source: sourceMemoryOf(d2.item),
+        lineIndex: sel.li,
+        lineName: d2.lines[sel.li]?.name,
       });
-    },
-    [item, detail, initialPos, openPlayer],
-  );
+      toast(`已切换到来源：${d2.item.site_name || d2.item.site_key}`, 'success');
+    } catch (e) {
+      setPool((prev) => prev.map((x) => (x.key === entry.key ? { ...x, status: 'error' } : x)));
+      toast(
+        `切换到来源「${entry.siteName}」失败：${errorMessage(e)}，已保留当前来源`,
+        'error',
+      );
+    } finally {
+      switchingRef.current = false;
+      setSwitchingTo(null);
+    }
+  };
+
+  // ----- 片单 (favorites) -----
+  const matchedFav = useMemo(() => {
+    if (!detail && !item) return null;
+    return (
+      favs.find(
+        (f) =>
+          f.target_type === 'vod' &&
+          pool.some((e) => e.siteId === f.site_id && e.itemKey === f.item_key),
+      ) ?? null
+    );
+  }, [favs, pool, detail, item]);
+  const favorited = Boolean(matchedFav);
 
   const toggleFavorite = async () => {
-    if (!item || favBusy) return;
+    if (!item || !detail || favBusy) return;
     setFavBusy(true);
     try {
+      const src = matchedFav
+        ? {
+            itemKey: matchedFav.item_key,
+            title: matchedFav.title,
+            coverUrl: matchedFav.cover_url,
+            siteKey: matchedFav.site_key,
+            siteId: matchedFav.site_id,
+            sourceId: matchedFav.source_id,
+            subtitle: matchedFav.subtitle,
+          }
+        : {
+            itemKey: item.key,
+            title: item.title,
+            coverUrl: item.cover_url,
+            siteKey: item.site_key,
+            siteId: item.site_id,
+            sourceId: item.source_id,
+            subtitle: item.remarks,
+          };
       const res = await call<{ favorited: boolean; favorite?: Favorite }>('favorite_toggle', {
         targetType: 'vod',
-        itemKey: item.key,
-        title: item.title,
-        coverUrl: item.cover_url,
-        siteKey: item.site_key,
-        siteId: item.site_id,
-        sourceId: item.source_id,
-        subtitle: item.remarks,
+        ...src,
       });
-      setFavorited(Boolean(res.favorited));
+      if (res.favorited) {
+        if (res.favorite) {
+          const fav = res.favorite;
+          setFavs((prev) => [
+            ...prev.filter((f) => !(f.site_id === fav.site_id && f.item_key === fav.item_key && f.site_key === fav.site_key)),
+            fav,
+          ]);
+        }
+      } else {
+        setFavs((prev) =>
+          prev.filter((f) => {
+            if (matchedFav) return f.id !== matchedFav.id;
+            return !(f.target_type === 'vod' && f.site_id === src.siteId && f.item_key === src.itemKey && (f.site_key || '') === (src.siteKey || ''));
+          }),
+        );
+      }
       bumpLibrary();
-      toast(res.favorited ? '已加入收藏' : '已取消收藏', res.favorited ? 'success' : 'info');
+      toast(res.favorited ? '已加入片单' : '已移出片单', res.favorited ? 'success' : 'info');
     } catch (e) {
       toast(errorMessage(e), 'error');
     } finally {
@@ -178,7 +503,6 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
   const description = detail?.description || item?.description || '';
   const longDesc = description.length > 130 || description.split('\n').length > 3;
   const metaParts = item ? joinMeta([item.category, item.year, item.area, item.lang], ' · ') : '';
-
   const titleForAmbient = item?.title ?? itemKey;
 
   if (loading && !detail) {
@@ -252,11 +576,16 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
 
   if (!detail || !item) return null;
 
-  const resumePos = initialPos(selectedLine, selectedEpisode);
+  const activeSourceKey = sourceKey(detail.item.site_id, detail.item.key);
+  const resumePos = initialPos(safeLine, selectedEpisode);
   const currentEp = episodes[selectedEpisode] ?? null;
-  const histMatchesSel = Boolean(hist && hist.line_index === selectedLine && hist.episode_index === selectedEpisode);
-  const playLabel = resumePos > 0 ? `继续播放 · ${formatTime(resumePos)}` : episodes.length > 1 && currentEp ? `播放 · ${currentEp.name}` : '播放';
-  const altSources = item.alt_sources ?? [];
+  const histMatchesSel = Boolean(hist && hist.line_index === safeLine && hist.episode_index === selectedEpisode);
+  const playLabel =
+    resumePos > 0
+      ? `继续播放 · ${formatTime(resumePos)}`
+      : episodes.length > 1 && currentEp
+        ? `播放 · ${currentEp.name}`
+        : '播放';
 
   return (
     <div className="detail">
@@ -281,11 +610,13 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
               {item.area && <span className="chip">{item.area}</span>}
               {item.lang && <span className="chip">{item.lang}</span>}
               {item.remarks && <span className="chip chip-accent">{item.remarks}</span>}
-              <span className="chip">{item.site_name || item.site_key}</span>
-              {altSources.length > 0 && (
+              <span className="chip chip-source" title="当前播放来源">
+                <Server size={12} style={{ verticalAlign: -1, marginRight: 4 }} />
+                {item.site_name || item.site_key}
+              </span>
+              {pool.length > 1 && (
                 <span className="chip">
-                  <Layers size={12} style={{ verticalAlign: -1, marginRight: 4 }} />
-                  {altSources.length + 1} 个来源
+                  {pool.length} 个来源
                 </span>
               )}
             </div>
@@ -338,21 +669,21 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
                 data-focusable
                 data-autofocus
                 disabled={episodes.length === 0}
-                onClick={() => play(selectedLine, selectedEpisode)}
+                onClick={() => play(safeLine, selectedEpisode)}
               >
                 <Play size={19} fill="currentColor" />
                 {playLabel}
               </button>
               <button
                 type="button"
-                className="btn btn-soft btn-lg"
+                className={`btn btn-soft btn-lg${favorited ? ' is-active' : ''}`}
                 data-focusable
                 disabled={favBusy}
-                style={favorited ? { color: 'var(--accent)' } : undefined}
+                aria-pressed={favorited}
                 onClick={() => void toggleFavorite()}
               >
-                <Heart size={18} fill={favorited ? 'currentColor' : 'none'} />
-                {favorited ? '已收藏' : '收藏'}
+                {favorited ? <BookmarkCheck size={18} /> : <BookmarkPlus size={18} />}
+                {favorited ? '已在片单' : '加入片单'}
               </button>
               <button
                 type="button"
@@ -368,13 +699,78 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
           </div>
         </div>
 
-        <div className="detail-section">
+        {/* -------- 来源 Source -------- */}
+        <section className="detail-section" aria-label="播放来源">
           <div className="detail-section-head">
             <h3>
-              选集
+              来源
+              <small>
+                {pool.length > 1
+                  ? `${pool.length} 个可用来源 · 当前 ${detail.item.site_name || detail.item.site_key}`
+                  : '当前作品只有 1 个可用来源'}
+              </small>
+            </h3>
+          </div>
+          <div className="src-list">
+            {pool.map((e) => {
+              const active = e.key === activeSourceKey;
+              const busy = e.status === 'loading' || switchingTo === e.key;
+              return (
+                <button
+                  key={e.key}
+                  type="button"
+                  className={`src-card${active ? ' is-active' : ''}${e.status === 'error' ? ' is-error' : ''}`}
+                  data-focusable
+                  aria-current={active ? 'true' : undefined}
+                  disabled={active || busy}
+                  onClick={() => void switchSource(e)}
+                  title={active ? `当前来源：${e.siteName}` : `切换到来源：${e.siteName}`}
+                >
+                  <span className="src-card-icon">
+                    {busy ? <span className="spinner sm" /> : e.status === 'error' ? <AlertTriangle size={16} /> : <Server size={16} />}
+                  </span>
+                  <span className="src-card-main">
+                    <span className="src-card-name">
+                      {e.siteName}
+                      {active && <span className="src-now">当前</span>}
+                    </span>
+                    <span className="src-card-sub">
+                      {e.sourceName ? `${e.sourceName} · ` : ''}
+                      {busy
+                        ? '正在加载线路…'
+                        : e.status === 'error'
+                          ? '加载失败 · 点击重试'
+                          : e.lineCount !== undefined
+                            ? `${e.lineCount} 条线路${e.episodeCount ? ` · ${e.episodeCount} 集` : ''}`
+                            : '点击切换并加载线路'}
+                    </span>
+                  </span>
+                  {active ? (
+                    <Check size={17} className="src-card-check" />
+                  ) : e.status === 'error' ? (
+                    <RefreshCw size={15} className="src-card-arrow" />
+                  ) : (
+                    <ChevronRight size={16} className="src-card-arrow" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          {pool.length <= 1 && (
+            <p className="detail-section-hint">
+              暂未发现这部作品的其它来源；可在搜索页搜索片名，聚合结果会显示同一作品的所有可用来源。
+            </p>
+          )}
+        </section>
+
+        {/* -------- 线路 Line -------- */}
+        <section className="detail-section" aria-label="播放线路">
+          <div className="detail-section-head">
+            <h3>
+              线路
               <small>
                 {lines.length > 0
-                  ? `${lines.length} 条线路 · ${line?.name ?? ''} ${episodes.length} 集`
+                  ? `${lines.length} 条线路 · 当前 ${line?.name || `线路 ${safeLine + 1}`}（${episodes.length} 集）`
                   : '暂无可播放线路'}
               </small>
             </h3>
@@ -392,111 +788,116 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
               kind="empty"
               compact
               title="暂无可播放线路"
-              description="该影片没有返回可播放的线路，可以尝试切换其他来源或稍后重试。"
+              description="该来源没有返回可播放的线路，可以切换其他来源或稍后重试。"
               actions={
-                <button type="button" className="btn btn-soft" data-focusable onClick={() => setReloadKey((k) => k + 1)}>
+                <button
+                  type="button"
+                  className="btn btn-soft"
+                  data-focusable
+                  onClick={() => setReloadKey((k) => k + 1)}
+                >
                   <RefreshCw size={15} />
                   重新加载
                 </button>
               }
             />
           ) : (
-            <>
-              {lines.length > 1 && (
-                <div className="line-tabs" role="tablist" aria-label="播放线路">
-                  {lines.map((l, i) => (
+            <div className="line-tabs" role="tablist" aria-label="播放线路">
+              {lines.map((l, i) => (
+                <button
+                  key={`${l.name}:${i}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={i === safeLine}
+                  className={`line-tab${i === safeLine ? ' is-active' : ''}`}
+                  data-focusable
+                  onClick={() => switchLine(i)}
+                >
+                  {l.name || `线路 ${i + 1}`}
+                  <small>{l.episodes.length} 集</small>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* -------- 集数 Episode -------- */}
+        {lines.length > 0 && (
+          <section className="detail-section" aria-label="选集">
+            <div className="detail-section-head">
+              <h3>
+                集数
+                <small>
+                  {episodes.length > 0
+                    ? `${episodes.length} 集${rangeCount > 1 ? ` · 第 ${ranges[safeRange]?.start}–${ranges[safeRange]?.end} 集` : ''}`
+                    : '该线路没有剧集'}
+                </small>
+              </h3>
+              {rangeCount > 1 && (
+                <div className="ep-range-tabs" role="tablist" aria-label="集数分段">
+                  {ranges.map((r) => (
                     <button
-                      key={`${l.name}:${i}`}
+                      key={r.index}
                       type="button"
                       role="tab"
-                      aria-selected={i === selectedLine}
-                      className={`line-tab${i === selectedLine ? ' is-active' : ''}`}
+                      aria-selected={r.index === safeRange}
+                      className={`ep-range-tab${r.index === safeRange ? ' is-active' : ''}`}
                       data-focusable
-                      onClick={() => {
-                        setSelectedLine(i);
-                        setSelectedEpisode(0);
-                      }}
+                      onClick={() => setEpRange(r.index)}
                     >
-                      {l.name || `线路 ${i + 1}`}
-                      <small>{l.episodes.length}</small>
+                      {r.start}–{r.end}
                     </button>
                   ))}
                 </div>
               )}
-              {episodes.length === 0 ? (
-                <StateView kind="empty" compact title="该线路没有剧集" description="请切换其他线路查看。" />
-              ) : (
-                <div className="episode-grid">
-                  {episodes.map((ep, ei) => {
-                    const isCurrent = Boolean(hist && hist.line_index === selectedLine && hist.episode_index === ei);
-                    const isActive = ei === selectedEpisode;
-                    const pct = isCurrent && hist && hist.duration_sec > 0 ? Math.round(progressRatio(hist.position_sec, hist.duration_sec) * 100) : 0;
-                    return (
-                      <button
-                        key={`${ep.name}:${ei}`}
-                        type="button"
-                        className={`episode-btn${isActive ? ' is-active' : ''}${isCurrent ? ' is-current' : ''}`}
-                        data-focusable
-                        title={ep.name}
-                        onClick={() => {
-                          setSelectedLine(selectedLine);
-                          setSelectedEpisode(ei);
-                          if (!detail.lines[selectedLine]?.episodes[ei]) return;
-                          openPlayer({
-                            kind: 'vod',
-                            item,
-                            lineIndex: selectedLine,
-                            episodeIndex: ei,
-                            startPosition: initialPos(selectedLine, ei),
-                            detail,
-                          });
-                        }}
-                      >
-                        <span>{ep.name || `第 ${ei + 1} 集`}</span>
-                        {pct > 0 && <i className="ep-bar" style={{ width: `${Math.max(4, Math.min(100, pct))}%` }} />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        {altSources.length > 0 && (
-          <div className="detail-section">
-            <div className="detail-section-head">
-              <h3>
-                其他来源
-                <small>{altSources.length} 个可用来源 · 当前线路不可用时可切换</small>
-              </h3>
             </div>
-            <div className="alt-list">
-              {altSources.map((ref, i) => (
-                <button
-                  key={`${ref.site_id}:${ref.item_key}:${i}`}
-                  type="button"
-                  className="alt-item"
-                  data-focusable
-                  onClick={() => navigate({ name: 'detail', siteId: ref.site_id, itemKey: ref.item_key })}
-                >
-                  <Layers size={16} />
-                  <span className="alt-title">{item.title}</span>
-                  <span className="alt-site">
-                    {ref.site_name || `站点 ${ref.site_id}`}
-                    {ref.source_name ? ` · ${ref.source_name}` : ''}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
+            {episodes.length === 0 ? (
+              <StateView kind="empty" compact title="该线路没有剧集" description="请切换其他线路或其他来源查看。" />
+            ) : (
+              <div className="episode-grid">
+                {visibleEpisodes.map(({ ep, ei }) => {
+                  const isCurrent = Boolean(
+                    hist && hist.line_index === safeLine && hist.episode_index === ei,
+                  );
+                  const isActive = ei === selectedEpisode;
+                  const done = Boolean(isCurrent && hist && isFinished(hist.position_sec, hist.duration_sec));
+                  const pct =
+                    isCurrent && hist && hist.duration_sec > 0 && !done
+                      ? Math.round(progressRatio(hist.position_sec, hist.duration_sec) * 100)
+                      : 0;
+                  return (
+                    <button
+                      key={`${ep.name}:${ei}`}
+                      type="button"
+                      className={`episode-btn${isActive ? ' is-active' : ''}${isCurrent ? ' is-current' : ''}`}
+                      data-focusable
+                      title={
+                        isCurrent && hist && hist.position_sec > 0 && !done
+                          ? `${ep.name || `第 ${ei + 1} 集`} · 上次看到 ${formatTime(hist.position_sec)}`
+                          : ep.name || `第 ${ei + 1} 集`
+                      }
+                      aria-label={`${ep.name || `第 ${ei + 1} 集`}${isCurrent ? '（上次观看）' : ''}`}
+                      onClick={() => {
+                        setSelectedEpisode(ei);
+                        play(safeLine, ei);
+                      }}
+                    >
+                      <span>{ep.name || `第 ${ei + 1} 集`}</span>
+                      {done && <Check size={12} className="ep-done" />}
+                      {pct > 0 && <i className="ep-bar" style={{ width: `${Math.max(4, Math.min(100, pct))}%` }} />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         )}
       </div>
 
       {extOpen && (
         <ExternalLaunch
           item={item}
-          lineIndex={selectedLine}
+          lineIndex={safeLine}
           episodeIndex={selectedEpisode}
           episodeName={currentEp?.name}
           positionSec={resumePos}
@@ -505,7 +906,7 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
           }}
           onUseBuiltIn={() => {
             setExtOpen(false);
-            play(selectedLine, selectedEpisode);
+            play(safeLine, selectedEpisode);
           }}
           onClose={() => setExtOpen(false)}
         />

@@ -11,6 +11,7 @@ import Hls from 'hls.js';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   AppWindow,
+  CircleHelp,
   Clapperboard,
   Layers,
   List,
@@ -20,6 +21,7 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  Server,
   SkipBack,
   SkipForward,
   Star,
@@ -31,6 +33,35 @@ import {
 } from 'lucide-react';
 import { call, errorCode, errorMessage, isTauri } from '../lib/ipc';
 import { clamp, formatTime, tintClass } from '../lib/format';
+import {
+  SKIP_MODES,
+  SKIP_MODE_LABEL,
+  SPEED_OPTIONS,
+  clearSkipConfig,
+  defaultSkipConfig,
+  draftFromConfig,
+  formatClock,
+  formatRate,
+  formatTimeInput,
+  hasSkipOverride,
+  outroBoundary,
+  parseTimeInput,
+  patchTitleMemory,
+  readPlayerPrefs,
+  readSkipConfig,
+  readTitleRate,
+  resolveSkip,
+  saveTitleRate,
+  sourceMemoryOf,
+  titleIdentity,
+  validateSkipDraft,
+  writeSkipConfig,
+  type ResolvedSkip,
+  type SkipConfig,
+  type SkipDraft,
+  type SkipErrors,
+  type SkipField,
+} from '../lib/playback';
 import { useStore } from '../store';
 import type {
   Detail,
@@ -39,61 +70,17 @@ import type {
   LiveDiagnose,
   LivePlayback,
   LivePlayerRequest,
+  MediaItem,
   Page,
   PlayResolveResult,
   PlayerRequest,
+  SiteRef,
   VodPlayerRequest,
 } from '../types';
 import { ExternalLaunch } from './ExternalLaunch';
 
-const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 const NEXT_COUNTDOWN = 8;
 const MOCK_VOD_DURATION = 2580;
-
-type SkipMode = 'off' | 'prompt' | 'auto';
-interface SkipConfig {
-  intro: number;
-  outro: number;
-  mode: SkipMode;
-}
-const DEFAULT_SKIP: SkipConfig = { intro: 0, outro: 0, mode: 'off' };
-
-function readRate(): number {
-  try {
-    const raw = Number(localStorage.getItem('sleetv:rate'));
-    if (SPEEDS.includes(raw)) return raw;
-  } catch {
-    /* ignore */
-  }
-  return 1;
-}
-
-function skipStorageKey(item: { site_key?: string; site_id: number; key: string }): string {
-  return `sleetv:skip:${item.site_key || item.site_id}:${item.key}`;
-}
-
-function readSkipConfig(item: { site_key?: string; site_id: number; key: string }): SkipConfig {
-  try {
-    const raw = localStorage.getItem(skipStorageKey(item));
-    if (raw) {
-      const p = JSON.parse(raw) as Partial<SkipConfig>;
-      const mode: SkipMode = p.mode === 'prompt' || p.mode === 'auto' ? p.mode : 'off';
-      const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.round(v) : 0);
-      return { intro: num(p.intro), outro: num(p.outro), mode };
-    }
-  } catch {
-    /* ignore */
-  }
-  return { ...DEFAULT_SKIP };
-}
-
-function writeSkipConfig(item: { site_key?: string; site_id: number; key: string }, cfg: SkipConfig): void {
-  try {
-    localStorage.setItem(skipStorageKey(item), JSON.stringify(cfg));
-  } catch {
-    /* ignore */
-  }
-}
 
 interface PlayerError {
   kind: 'resolve' | 'playback' | 'unsupported' | 'empty' | 'live' | 'live-unsupported';
@@ -130,6 +117,156 @@ function reasonTypeForCode(code: number): string {
   if (code === 1002 || code === 1003) return 'unavailable';
   if (code === 1009) return 'tls';
   return 'playback';
+}
+
+// ---------------------------------------------------------------------------
+// Vod player helpers: skip time input + source pool
+// ---------------------------------------------------------------------------
+
+type PanelTab = 'lines' | 'episodes' | 'skip';
+
+interface SkipTimeFieldProps {
+  field: SkipField;
+  label: string;
+  placeholder?: string;
+  value: string;
+  error?: string;
+  onChange: (field: SkipField, value: string) => void;
+  onStep: (field: SkipField, delta: number) => void;
+  onNow: (field: SkipField) => void;
+  onTest: (field: SkipField) => void;
+}
+
+/** One `HH:MM:SS`/`MM:SS` input with step buttons, "set current position" and test jump. */
+function SkipTimeField({
+  field,
+  label,
+  placeholder,
+  value,
+  error,
+  onChange,
+  onStep,
+  onNow,
+  onTest,
+}: SkipTimeFieldProps) {
+  return (
+    <div className={`skip-field${error ? ' has-error' : ''}`}>
+      <span className="skip-field-label">{label}</span>
+      <div className="skip-field-row">
+        <input
+          className="input skip-input"
+          type="text"
+          inputMode="numeric"
+          value={value}
+          placeholder={placeholder ?? 'MM:SS'}
+          spellCheck={false}
+          autoComplete="off"
+          aria-label={label}
+          aria-invalid={error ? true : undefined}
+          onChange={(e) => onChange(field, e.target.value)}
+        />
+        <div className="skip-field-btns">
+          <button
+            type="button"
+            className="skip-mini"
+            onClick={() => onStep(field, -5)}
+            aria-label={`${label} 减少 5 秒`}
+            title="减少 5 秒"
+          >
+            −5s
+          </button>
+          <button
+            type="button"
+            className="skip-mini"
+            onClick={() => onStep(field, 5)}
+            aria-label={`${label} 增加 5 秒`}
+            title="增加 5 秒"
+          >
+            +5s
+          </button>
+          <button
+            type="button"
+            className="skip-mini"
+            onClick={() => onNow(field)}
+            title="把当前播放位置填入该时间"
+          >
+            设为当前
+          </button>
+          <button
+            type="button"
+            className="skip-mini"
+            onClick={() => onTest(field)}
+            title="跳转到该时间测试"
+          >
+            试跳
+          </button>
+        </div>
+      </div>
+      {error && (
+        <p className="skip-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+interface PlayerSource {
+  /** `${siteId}:${itemKey}` */
+  key: string;
+  siteId: number;
+  itemKey: string;
+  siteName: string;
+  sourceName: string;
+}
+
+function playerSourceKey(siteId: number, itemKey: string): string {
+  return `${siteId}:${itemKey}`;
+}
+
+/** Merge an item's site + alt_sources into the in-player source pool; the active source moves first. */
+function mergePlayerSources(prev: PlayerSource[], item: MediaItem): PlayerSource[] {
+  const next = prev.map((s) => ({ ...s }));
+  const activeKey = playerSourceKey(item.site_id, item.key);
+  const upsert = (siteId: number, itemKey: string, siteName: string, sourceName: string) => {
+    const key = playerSourceKey(siteId, itemKey);
+    const idx = next.findIndex((s) => s.key === key);
+    const entry: PlayerSource = {
+      key,
+      siteId,
+      itemKey,
+      siteName: siteName || (idx >= 0 ? next[idx].siteName : `站点 ${siteId}`),
+      sourceName: sourceName || (idx >= 0 ? next[idx].sourceName : ''),
+    };
+    if (idx >= 0) next[idx] = entry;
+    else next.push(entry);
+  };
+  upsert(item.site_id, item.key, item.site_name, item.source_name);
+  for (const a of item.alt_sources ?? []) upsert(a.site_id, a.item_key, a.site_name ?? '', a.source_name ?? '');
+  const ai = next.findIndex((s) => s.key === activeKey);
+  if (ai > 0) {
+    const [cur] = next.splice(ai, 1);
+    next.unshift(cur);
+  }
+  return next;
+}
+
+function initialPlayerSources(req: VodPlayerRequest): PlayerSource[] {
+  let pool: PlayerSource[] = [];
+  const extra: SiteRef[] = req.altSources ?? [];
+  const seed: MediaItem = { ...req.item, alt_sources: [...(req.item.alt_sources ?? []), ...extra] };
+  pool = mergePlayerSources(pool, seed);
+  if (req.detail) pool = mergePlayerSources(pool, req.detail.item);
+  return pool;
+}
+
+/** Build the draft shown in the skip panel, expanding a legacy "N seconds before end" outro. */
+function skipDraftFor(cfg: SkipConfig, duration: number): SkipDraft {
+  const d = draftFromConfig(cfg);
+  if (cfg.legacyOutroBeforeEnd && cfg.outroStart <= 0 && duration > 0) {
+    d.outroStart = formatTimeInput(Math.max(0, duration - cfg.legacyOutroBeforeEnd));
+  }
+  return d;
 }
 
 // ---------------------------------------------------------------------------
@@ -399,7 +536,7 @@ function VolumeControl({ volume, muted, onToggleMute, onAdjust, onSetVolume, onA
 // ---------------------------------------------------------------------------
 
 function VodPlayer({ request }: { request: VodPlayerRequest }) {
-  const { closePlayer, registerPlayerFlush, settings, track } = useStore();
+  const { closePlayer, registerPlayerFlush, settings, track, toast } = useStore();
   const reqItem = request.item;
 
   const [detail, setDetail] = useState<Detail | null>(request.detail ?? null);
@@ -439,10 +576,12 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
   const durRef = useRef(0);
   const [buffered, setBuffered] = useState(0);
   const [buffering, setBuffering] = useState(false);
-  const [rate, setRate] = useState<number>(readRate);
+  const [rate, setRate] = useState<number>(() => readTitleRate(reqItem));
   const rateRef = useRef(rate);
   rateRef.current = rate;
   const [ended, setEnded] = useState(false);
+  const endedRef = useRef(ended);
+  endedRef.current = ended;
   const [nextCount, setNextCount] = useState<number | null>(null);
   const nextCountRef = useRef<number | null>(nextCount);
   nextCountRef.current = nextCount;
@@ -450,14 +589,26 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const panelOpenRef = useRef(panelOpen);
   panelOpenRef.current = panelOpen;
-  const [panelTab, setPanelTab] = useState<'lines' | 'episodes' | 'skip'>('episodes');
+  const [panelTab, setPanelTab] = useState<PanelTab>('episodes');
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
-  const [skipCfg, setSkipCfg] = useState<SkipConfig>(DEFAULT_SKIP);
+  const speedMenuOpenRef = useRef(speedMenuOpen);
+  speedMenuOpenRef.current = speedMenuOpen;
+  const [skipCfg, setSkipCfg] = useState<SkipConfig>(() => readSkipConfig(reqItem));
   const skipCfgRef = useRef(skipCfg);
   skipCfgRef.current = skipCfg;
+  const [skipDraft, setSkipDraft] = useState<SkipDraft>(() => skipDraftFor(readSkipConfig(reqItem), 0));
+  const [skipErrors, setSkipErrors] = useState<SkipErrors>({});
+  const [skipHasOverride, setSkipHasOverride] = useState<boolean>(() => hasSkipOverride(reqItem));
   const skippedIntroRef = useRef(false);
   const skippedOutroRef = useRef(false);
+  const [introPrompt, setIntroPrompt] = useState(false);
   const [outroPrompt, setOutroPrompt] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpOpenRef = useRef(helpOpen);
+  helpOpenRef.current = helpOpen;
+  const [sources, setSources] = useState<PlayerSource[]>(() => initialPlayerSources(request));
+  const [sourceSwitchingKey, setSourceSwitchingKey] = useState<string | null>(null);
+  const sourceSwitchingRef = useRef(false);
   const [extOpen, setExtOpen] = useState(false);
   const extOpenRef = useRef(extOpen);
   extOpenRef.current = extOpen;
@@ -481,6 +632,7 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
   const item = detail?.item ?? reqItem;
   const itemRef = useRef(item);
   itemRef.current = item;
+  const itemIdentity = titleIdentity(item);
   const line = lines[safeLine] ?? null;
   const episode = episodes[safeEp] ?? null;
 
@@ -489,15 +641,38 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
   const volumeCtl = useVolume(videoRef);
   const { volume, muted } = volumeCtl;
 
-  // Load per-title intro/outro skip configuration when the title changes.
-  useEffect(() => {
-    const cfg = readSkipConfig(item);
-    setSkipCfg(cfg);
+  const resolvedSkip: ResolvedSkip = useMemo(() => resolveSkip(skipCfg, duration), [skipCfg, duration]);
+  const resolvedSkipRef = useRef(resolvedSkip);
+  resolvedSkipRef.current = resolvedSkip;
+
+  const resetSkipGuards = useCallback(() => {
     skippedIntroRef.current = false;
     skippedOutroRef.current = false;
+    setIntroPrompt(false);
     setOutroPrompt(false);
+  }, []);
+
+  // Load the per-title skip configuration when the title changes (cross-source, title+year).
+  useEffect(() => {
+    const cfg = readSkipConfig(itemRef.current);
+    setSkipCfg(cfg);
+    setSkipHasOverride(hasSkipOverride(itemRef.current));
+    setSkipDraft(skipDraftFor(cfg, durRef.current));
+    setSkipErrors({});
+    resetSkipGuards();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.site_key, item.site_id, item.key]);
+  }, [itemIdentity]);
+
+  // Every new episode / line / source starts a fresh skip cycle (dedupe guards reset).
+  useEffect(() => {
+    resetSkipGuards();
+  }, [itemIdentity, safeLine, safeEp, resetSkipGuards]);
+
+  // Merge alt sources into the in-player 来源 pool whenever detail changes.
+  useEffect(() => {
+    if (!detail) return;
+    setSources((prev) => mergePlayerSources(prev, detail.item));
+  }, [detail]);
 
   // ----- detail loading -----
   useEffect(() => {
@@ -616,6 +791,12 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
       setBuffering(false);
       return;
     }
+    // Remember the source + line of this title so the next visit resumes here.
+    patchTitleMemory(detail.item, {
+      source: sourceMemoryOf(detail.item),
+      lineIndex: safeLine,
+      lineName: detail.lines[safeLine]?.name,
+    });
     const seq = ++seqRef.current;
     closeSession();
     setResolved(null);
@@ -819,15 +1000,13 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
   }, [volume, muted, resolved]);
   useEffect(() => {
     const v = videoRef.current;
-    if (v) v.playbackRate = rate;
-  }, [rate, resolved]);
-  useEffect(() => {
+    if (!v) return;
     try {
-      localStorage.setItem('sleetv:rate', String(rate));
+      v.playbackRate = rate;
     } catch {
       /* ignore */
     }
-  }, [rate]);
+  }, [rate, resolved]);
 
   // ----- actions -----
   const clearNext = () => setNextCount(null);
@@ -913,13 +1092,6 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
     [seekTo],
   );
 
-  const cycleSpeed = useCallback(() => {
-    setRate((r) => {
-      const idx = SPEEDS.indexOf(r);
-      return SPEEDS[(idx + 1) % SPEEDS.length];
-    });
-  }, []);
-
   const goNext = useCallback(() => {
     const nextEp = epIdxRef.current + 1;
     const eps = detailRef.current?.lines[lineIdxRef.current]?.episodes ?? [];
@@ -927,8 +1099,9 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
     setNextCount(null);
     setEnded(false);
     startAtRef.current = 0;
+    resetSkipGuards();
     setEpIdx(nextEp);
-  }, []);
+  }, [resetSkipGuards]);
 
   const goPrev = useCallback(() => {
     const prevEp = epIdxRef.current - 1;
@@ -936,36 +1109,135 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
     setNextCount(null);
     setEnded(false);
     startAtRef.current = 0;
+    resetSkipGuards();
     setEpIdx(prevEp);
-  }, []);
+  }, [resetSkipGuards]);
 
   const hasNext = safeEp + 1 < episodes.length;
   const hasPrev = safeEp > 0;
 
+  // ----- skip V2: separate intro / outro ranges & modes -----
+
+  const doSkipIntro = useCallback(
+    (end: number) => {
+      if (skippedIntroRef.current) return;
+      skippedIntroRef.current = true;
+      setIntroPrompt(false);
+      seekTo(end);
+      toast('已跳过片头', 'info');
+    },
+    [seekTo, toast],
+  );
+
+  const dismissIntro = useCallback(() => {
+    // Handled by the user: don't ask again for this episode.
+    skippedIntroRef.current = true;
+    setIntroPrompt(false);
+  }, []);
+
+  const finishEpisode = useCallback(() => {
+    const d = durRef.current;
+    if (!(d > 0)) return;
+    if (mock) {
+      timeRef.current = d;
+      setCurrentTime(d);
+      playingRef.current = false;
+      setPlaying(false);
+      handleEndedRef.current();
+      return;
+    }
+    const v = videoRef.current;
+    if (!v) return;
+    try {
+      v.currentTime = d;
+    } catch {
+      /* ignore */
+    }
+    v.play().catch(() => {});
+    window.setTimeout(() => {
+      const el = videoRef.current;
+      if (!endedRef.current && el && (el.ended || el.currentTime >= d - 0.25)) {
+        handleEndedRef.current();
+      }
+    }, 450);
+  }, [mock]);
+
+  const doSkipOutro = useCallback(() => {
+    if (skippedOutroRef.current) return;
+    skippedOutroRef.current = true;
+    setOutroPrompt(false);
+    const eps = detailRef.current?.lines[lineIdxRef.current]?.episodes ?? [];
+    if (epIdxRef.current + 1 < eps.length) {
+      toast('已跳过片尾，播放下一集', 'info');
+      goNext();
+    } else {
+      toast('已跳过片尾', 'info');
+      finishEpisode();
+    }
+  }, [finishEpisode, goNext, toast]);
+
+  const dismissOutro = useCallback(() => {
+    // Handled by the user: don't ask again for this episode.
+    skippedOutroRef.current = true;
+    setOutroPrompt(false);
+  }, []);
+
   // Intro/outro skip watcher: driven by playback time updates (mock clock and real timeupdate).
+  // Auto skipping fires at most once per episode thanks to the handled flags reset on episode change.
   useEffect(() => {
-    const cfg = skipCfgRef.current;
-    if (cfg.mode === 'off' || !playing) return;
+    if (!playing || resumePending || errorState || ended) return;
+    const sk = resolvedSkipRef.current;
     const t = timeRef.current;
     const dur = durRef.current;
-    if (cfg.intro > 0 && !skippedIntroRef.current && t >= cfg.intro) {
-      skippedIntroRef.current = true;
-      if (cfg.mode === 'auto') seekTo(cfg.intro);
-    }
-    if (cfg.outro > 0 && dur > 0 && !skippedOutroRef.current && dur - t <= cfg.outro) {
-      skippedOutroRef.current = true;
-      if (cfg.mode === 'auto') {
-        if (hasNext) goNext();
-      } else {
-        setOutroPrompt(true);
+
+    if (sk.hasIntro && sk.introMode !== 'off') {
+      const inIntro = t >= sk.introStart && t < sk.introEnd;
+      if (inIntro) {
+        if (sk.introMode === 'auto') {
+          doSkipIntro(sk.introEnd);
+        } else if (!skippedIntroRef.current && !introPrompt) {
+          setIntroPrompt(true);
+        }
+      } else if (introPrompt) {
+        setIntroPrompt(false);
       }
+    } else if (introPrompt) {
+      setIntroPrompt(false);
     }
-  }, [currentTime, playing, hasNext, goNext, seekTo]);
+
+    if (sk.hasOutro && sk.outroMode !== 'off' && dur > 0) {
+      const boundary = outroBoundary(sk, dur);
+      const inOutro = boundary > sk.outroStart && t >= sk.outroStart && t < boundary - 0.05;
+      if (inOutro) {
+        if (sk.outroMode === 'auto') {
+          doSkipOutro();
+        } else if (!skippedOutroRef.current && !outroPrompt) {
+          setOutroPrompt(true);
+        }
+      } else if (outroPrompt) {
+        setOutroPrompt(false);
+      }
+    } else if (outroPrompt) {
+      setOutroPrompt(false);
+    }
+  }, [
+    currentTime,
+    playing,
+    resumePending,
+    errorState,
+    ended,
+    introPrompt,
+    outroPrompt,
+    doSkipIntro,
+    doSkipOutro,
+  ]);
 
   const handleEnded = useCallback(() => {
     setPlaying(false);
     setBuffering(false);
     setEnded(true);
+    setIntroPrompt(false);
+    setOutroPrompt(false);
     void saveProgressNow();
     const eps = detailRef.current?.lines[lineIdxRef.current]?.episodes ?? [];
     if (settings.autoplay && epIdxRef.current + 1 < eps.length) {
@@ -991,29 +1263,109 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
 
   const switchLine = (i: number) => {
     if (i === safeLine) return;
+    const d = detailRef.current;
+    const curEp = epIdxRef.current;
+    const nextLen = d?.lines[i]?.episodes.length ?? 0;
     void saveProgressNow();
     startAtRef.current = 0;
-    skippedIntroRef.current = false;
-    skippedOutroRef.current = false;
-    setOutroPrompt(false);
+    resetSkipGuards();
+    if (d) {
+      patchTitleMemory(d.item, {
+        source: sourceMemoryOf(d.item),
+        lineIndex: i,
+        lineName: d.lines[i]?.name,
+      });
+    }
     setLineIdx(i);
-    setEpIdx(0);
+    setEpIdx(nextLen > 0 ? Math.min(curEp, nextLen - 1) : 0);
   };
 
   const switchEpisode = (i: number) => {
     if (i === safeEp) return;
     void saveProgressNow();
     startAtRef.current = 0;
-    skippedIntroRef.current = false;
-    skippedOutroRef.current = false;
-    setOutroPrompt(false);
+    resetSkipGuards();
     setEpIdx(i);
   };
 
-  const saveSkipConfig = (cfg: SkipConfig) => {
-    writeSkipConfig(item, cfg);
-    setSkipCfg(cfg);
+  // ----- skip settings form (draft + validation) -----
+
+  const saveSkipDraft = () => {
+    const dur = durRef.current || duration;
+    const res = validateSkipDraft(skipDraft, dur);
+    setSkipErrors(res.errors);
+    if (!res.config) {
+      toast('跳过设置未保存：请检查时间输入', 'error');
+      return;
+    }
+    writeSkipConfig(itemRef.current, res.config);
+    setSkipCfg(res.config);
+    setSkipDraft(skipDraftFor(res.config, dur));
+    setSkipHasOverride(true);
+    resetSkipGuards();
+    toast('已保存跳过设置', 'success');
   };
+
+  const restoreDefaultSkip = () => {
+    clearSkipConfig(itemRef.current);
+    const def = defaultSkipConfig(readPlayerPrefs());
+    setSkipCfg(def);
+    setSkipDraft(skipDraftFor(def, durRef.current));
+    setSkipErrors({});
+    setSkipHasOverride(false);
+    resetSkipGuards();
+    toast('已恢复全局默认跳过设置', 'info');
+  };
+
+  const setDraftField = (field: SkipField, value: string) => {
+    setSkipDraft((d) => ({ ...d, [field]: value }));
+    setSkipErrors((e) => {
+      if (!e[field]) return e;
+      const next = { ...e };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const stepDraftField = (field: SkipField, delta: number) => {
+    const cur = parseTimeInput(skipDraft[field]);
+    const base = cur === null ? 0 : cur;
+    const next = Math.max(0, Math.round(base + delta));
+    setDraftField(field, formatTimeInput(next));
+  };
+
+  const setDraftFieldNow = (field: SkipField) => {
+    const t = Math.round(timeRef.current);
+    setDraftField(field, formatTimeInput(t > 0 ? t : 0));
+  };
+
+  const testDraftJump = (field: SkipField) => {
+    const v = parseTimeInput(skipDraft[field]);
+    if (v === null) {
+      setSkipErrors((e) => ({ ...e, [field]: '格式应为 HH:MM:SS 或 MM:SS' }));
+      return;
+    }
+    const d = durRef.current;
+    if (!(d > 0)) {
+      toast('视频时长尚未就绪，暂时无法试跳', 'info');
+      return;
+    }
+    if (v > d + 0.5) {
+      setSkipErrors((e) => ({ ...e, [field]: `不能超过当前视频时长（${formatClock(d)}）` }));
+      return;
+    }
+    seekTo(v);
+    bump();
+    toast(`已跳转到 ${formatTime(v)}`, 'info');
+  };
+
+  // When the skip tab is opened, load the draft from the saved config.
+  useEffect(() => {
+    if (panelOpen && panelTab === 'skip') {
+      setSkipDraft(skipDraftFor(skipCfgRef.current, durRef.current));
+      setSkipErrors({});
+    }
+  }, [panelOpen, panelTab]);
 
   const decideResume = (resume: boolean) => {
     if (resumePendingRef.current === false) return;
@@ -1040,8 +1392,94 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
   };
 
   const holdChrome =
-    !playing || Boolean(errorState) || ended || resumePending || panelOpen || resolving || extOpen || buffering;
+    !playing ||
+    Boolean(errorState) ||
+    ended ||
+    resumePending ||
+    panelOpen ||
+    resolving ||
+    extOpen ||
+    buffering ||
+    speedMenuOpen ||
+    helpOpen;
   const { visible: chromeVisible, idle, bump } = useChromeIdle(playing, holdChrome);
+
+  const openPanel = (tab: PanelTab) => {
+    setSpeedMenuOpen(false);
+    setHelpOpen(false);
+    setPanelTab(tab);
+    setPanelOpen(true);
+    bump();
+  };
+
+  // Change playback speed: applies immediately, remembered for this title (kept across sources/lines/next ep).
+  const setRateWithFeedback = (s: number) => {
+    const v = videoRef.current;
+    if (v && !mock) {
+      try {
+        v.playbackRate = s;
+      } catch {
+        /* ignore */
+      }
+      if (Math.abs(v.playbackRate - s) > 0.02) {
+        setSpeedMenuOpen(false);
+        toast(`当前视频不支持 ${formatRate(s)} 倍速，已保持 ${formatRate(rateRef.current)}`, 'info');
+        return;
+      }
+    }
+    setRate(s);
+    saveTitleRate(itemRef.current, s);
+    setSpeedMenuOpen(false);
+    bump();
+    toast(`播放速度 ${formatRate(s)}${s === 1 ? '（正常）' : ''}`, 'info');
+  };
+
+  // Switch to another source without leaving the player: progress is preserved,
+  // and a failed switch keeps the current playback untouched.
+  const switchSource = async (src: PlayerSource) => {
+    const curDetail = detailRef.current;
+    if (!curDetail) return;
+    if (src.key === playerSourceKey(curDetail.item.site_id, curDetail.item.key)) return;
+    if (sourceSwitchingRef.current) return;
+    sourceSwitchingRef.current = true;
+    setSourceSwitchingKey(src.key);
+    bump();
+    void saveProgressNow();
+    const pos = timeRef.current;
+    const prevLineName = curDetail.lines[lineIdxRef.current]?.name ?? '';
+    const prevLineIdx = lineIdxRef.current;
+    const prevEpIdx = epIdxRef.current;
+    try {
+      const d2 = await call<Detail>('vod_detail', { siteId: src.siteId, itemKey: src.itemKey });
+      let li = 0;
+      if (d2.lines.length > 0) {
+        const byName = prevLineName ? d2.lines.findIndex((l) => l.name === prevLineName) : -1;
+        li = byName >= 0 ? byName : Math.min(prevLineIdx, d2.lines.length - 1);
+      }
+      const eps = d2.lines[li]?.episodes.length ?? 0;
+      const ei = eps > 0 ? Math.min(prevEpIdx, eps - 1) : 0;
+      startAtRef.current = pos > 0 ? pos : 0;
+      resetSkipGuards();
+      setDetail(d2);
+      setSources((prev) => mergePlayerSources(prev, d2.item));
+      setDetailError(null);
+      setDetailLoading(false);
+      setLineIdx(li);
+      setEpIdx(ei);
+      patchTitleMemory(d2.item, {
+        source: sourceMemoryOf(d2.item),
+        lineIndex: li,
+        lineName: d2.lines[li]?.name,
+      });
+      saveTitleRate(d2.item, rateRef.current);
+      toast(`已切换到来源：${d2.item.site_name || d2.item.site_key}`, 'success');
+    } catch (e) {
+      toast(`切换来源失败：${errorMessage(e)}，已保留当前播放`, 'error');
+    } finally {
+      sourceSwitchingRef.current = false;
+      setSourceSwitchingKey(null);
+    }
+  };
 
   // ----- keyboard shortcuts -----
   const actionsRef = useRef({
@@ -1054,7 +1492,7 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
     goNext,
     goPrev,
     bump,
-    cycleSpeed,
+    openPanel,
   });
   actionsRef.current = {
     togglePlay,
@@ -1066,7 +1504,7 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
     goNext,
     goPrev,
     bump,
-    cycleSpeed,
+    openPanel,
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1076,6 +1514,14 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
       const a = actionsRef.current;
       if (e.key === 'Escape') {
         e.preventDefault();
+        if (helpOpenRef.current) {
+          setHelpOpen(false);
+          return;
+        }
+        if (speedMenuOpenRef.current) {
+          setSpeedMenuOpen(false);
+          return;
+        }
         if (panelOpenRef.current) {
           setPanelOpen(false);
           return;
@@ -1083,6 +1529,14 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
         a.handleClose();
         return;
       }
+      if (e.key === '?') {
+        e.preventDefault();
+        setPanelOpen(false);
+        setSpeedMenuOpen(false);
+        setHelpOpen((v) => !v);
+        return;
+      }
+      if (helpOpenRef.current) return;
       if (panelOpenRef.current || resumePendingRef.current) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       switch (e.key) {
@@ -1138,16 +1592,12 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
         case 'l':
         case 'L':
           e.preventDefault();
-          a.bump();
-          setPanelTab('lines');
-          setPanelOpen(true);
+          a.openPanel('lines');
           break;
         case 'e':
         case 'E':
           e.preventDefault();
-          a.bump();
-          setPanelTab('episodes');
-          setPanelOpen(true);
+          a.openPanel('episodes');
           break;
         default:
           break;
@@ -1156,6 +1606,18 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  // Close the speed menu when clicking outside of it.
+  useEffect(() => {
+    if (!speedMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && el.closest('.speed-menu-wrap')) return;
+      setSpeedMenuOpen(false);
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [speedMenuOpen]);
 
   // Media element event handlers.
   const onLoadedMetadata = () => {
@@ -1255,17 +1717,10 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
               <AppWindow size={16} />
               外部播放
             </button>
-            {lines.length > 1 && (
-              <button
-                type="button"
-                className="player-btn text"
-                onClick={() => {
-                  setPanelTab('lines');
-                  setPanelOpen(true);
-                }}
-              >
+            {(lines.length > 1 || sources.length > 1) && (
+              <button type="button" className="player-btn text" onClick={() => openPanel('lines')}>
                 <Layers size={16} />
-                切换线路
+                {sources.length > 1 ? '切换来源 / 线路' : '切换线路'}
               </button>
             )}
             <button type="button" className="player-btn text" onClick={handleClose}>
@@ -1368,14 +1823,14 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
       onMouseMove={bump}
       onClick={(e) => {
         const el = e.target as HTMLElement;
-        if (el.closest('button, input, .scrubber, .player-panel, .player-float-card, .player-overlay, .player-modal-layer')) return;
-        if (errorRef.current || resumePendingRef.current) return;
+        if (el.closest('button, input, .scrubber, .player-panel, .player-float-card, .player-overlay, .player-modal-layer, .player-help-layer')) return;
+        if (errorRef.current || resumePendingRef.current || helpOpenRef.current) return;
         bump();
         togglePlay();
       }}
       onDoubleClick={(e) => {
         const el = e.target as HTMLElement;
-        if (el.closest('button, input, .scrubber, .player-panel, .player-float-card, .player-overlay')) return;
+        if (el.closest('button, input, .scrubber, .player-panel, .player-float-card, .player-overlay, .player-modal-layer, .player-help-layer')) return;
         void toggleFullscreen();
       }}
     >
@@ -1452,24 +1907,42 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
         </div>
       )}
 
-      {outroPrompt && (
-        <div className="player-float-card right" role="dialog" aria-label="片尾提示">
+      {introPrompt && !ended && !resumePending && (
+        <div className="player-float-card right" role="dialog" aria-label="片头提示">
           <div className="grow">
-            <b>片尾片段</b>
-            <small>是否跳到下一集</small>
+            <b>片头片段</b>
+            <small>
+              片头 {formatTime(resolvedSkip.introStart)} – {formatTime(resolvedSkip.introEnd)} · 是否跳过？
+            </small>
           </div>
           <button
             type="button"
             className="player-pill primary"
             data-focusable
-            onClick={() => {
-              setOutroPrompt(false);
-              if (hasNext) goNext();
-            }}
+            onClick={() => doSkipIntro(resolvedSkip.introEnd)}
           >
+            跳过片头
+          </button>
+          <button type="button" className="player-pill" data-focusable onClick={dismissIntro}>
+            继续观看
+          </button>
+        </div>
+      )}
+
+      {outroPrompt && !ended && !introPrompt && !resumePending && (
+        <div className="player-float-card right" role="dialog" aria-label="片尾提示">
+          <div className="grow">
+            <b>片尾片段</b>
+            <small>
+              片尾 {formatTime(resolvedSkip.outroStart)} –{' '}
+              {formatTime(outroBoundary(resolvedSkip, duration) || duration)} ·{' '}
+              {hasNext ? '跳过并播放下一集' : '跳过并结束本集'}
+            </small>
+          </div>
+          <button type="button" className="player-pill primary" data-focusable onClick={doSkipOutro}>
             跳过片尾
           </button>
-          <button type="button" className="player-pill" data-focusable onClick={() => setOutroPrompt(false)}>
+          <button type="button" className="player-pill" data-focusable onClick={dismissOutro}>
             继续观看
           </button>
         </div>
@@ -1565,32 +2038,34 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
             <div className="speed-menu-wrap">
               <button
                 type="button"
-                className="player-btn sm text"
+                className={`player-btn sm text speed-trigger${rate !== 1 ? ' is-active' : ''}`}
                 onClick={() => {
                   setSpeedMenuOpen((v) => !v);
                   bump();
                 }}
-                title="播放速度"
-                aria-label={`播放速度 ${rate}x`}
+                title="播放速度（立即生效，本片记忆）"
+                aria-label={`播放速度 ${formatRate(rate)}`}
+                aria-haspopup="menu"
                 aria-expanded={speedMenuOpen}
               >
-                {rate}x
+                {formatRate(rate)}
               </button>
               {speedMenuOpen && (
                 <ul className="speed-menu" role="menu" aria-label="播放速度">
-                  {SPEEDS.map((s) => (
+                  <li className="speed-menu-note" role="presentation">
+                    本片倍速 · 切换来源 / 线路 / 下一集保持
+                  </li>
+                  {SPEED_OPTIONS.map((s) => (
                     <li key={s}>
                       <button
                         type="button"
-                        role="menuitem"
-                        className={s === rate ? 'is-active' : ''}
-                        onClick={() => {
-                          setRate(s);
-                          setSpeedMenuOpen(false);
-                          bump();
-                        }}
+                        role="menuitemradio"
+                        aria-checked={Math.abs(s - rate) < 0.001}
+                        className={Math.abs(s - rate) < 0.001 ? 'is-active' : ''}
+                        onClick={() => setRateWithFeedback(s)}
                       >
-                        {s}x{s === 1 ? ' 正常' : ''}
+                        {formatRate(s)}
+                        {s === 1 ? ' 正常' : ''}
                       </button>
                     </li>
                   ))}
@@ -1601,38 +2076,29 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
               type="button"
               className="player-btn sm text"
               disabled={lines.length === 0}
-              onClick={() => {
-                setPanelTab('episodes');
-                setPanelOpen(true);
-              }}
-              title="选集"
+              onClick={() => openPanel('episodes')}
+              title="选集 (E)"
             >
               <List size={16} />
               选集
               <span className="line-label">{line?.name || ''}</span>
             </button>
-            {lines.length > 1 && (
+            {(lines.length > 1 || sources.length > 1) && (
               <button
                 type="button"
                 className="player-btn sm text"
-                onClick={() => {
-                  setPanelTab('lines');
-                  setPanelOpen(true);
-                }}
-                title="切换线路"
+                onClick={() => openPanel('lines')}
+                title="切换线路 / 来源 (L)"
               >
                 <Layers size={16} />
-                线路
+                {sources.length > 1 ? '线路 / 来源' : '线路'}
               </button>
             )}
             <button
               type="button"
               className="player-btn sm text"
-              onClick={() => {
-                setPanelTab('skip');
-                setPanelOpen(true);
-              }}
-              title="片头片尾跳过"
+              onClick={() => openPanel('skip')}
+              title="片头 / 片尾跳过"
             >
               <Clapperboard size={16} />
               跳过
@@ -1651,6 +2117,19 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
               <button
                 type="button"
                 className="player-btn sm"
+                onClick={() => {
+                  setPanelOpen(false);
+                  setSpeedMenuOpen(false);
+                  setHelpOpen(true);
+                }}
+                aria-label="快捷键说明"
+                title="快捷键 (?)"
+              >
+                <CircleHelp size={18} />
+              </button>
+              <button
+                type="button"
+                className="player-btn sm"
                 onClick={() => void toggleFullscreen()}
                 aria-label={fs ? '退出全屏' : '全屏'}
                 title={fs ? '退出全屏 (F)' : '全屏 (F)'}
@@ -1658,6 +2137,9 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
                 {fs ? <Minimize size={18} /> : <Maximize size={18} />}
               </button>
             </div>
+          </div>
+          <div className="player-hint" aria-hidden="true">
+            空格 播放 / 暂停 · ← → 快退 / 快进 10 秒 · F 全屏 · N 下一集 · L 线路与来源 · E 选集 · ? 快捷键
           </div>
         </div>
       </div>
@@ -1682,7 +2164,7 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
             data-focusable
             onClick={() => setPanelTab('lines')}
           >
-            线路 ({lines.length})
+            {sources.length > 1 ? '来源 / 线路' : '线路'} ({lines.length})
           </button>
           <button
             type="button"
@@ -1704,100 +2186,172 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
         <div className="player-panel-body">
           {panelTab === 'skip' ? (
             <div className="skip-form">
-              <p className="skip-form-hint">片头、片尾时长按当前影片记忆，仅对本片生效。</p>
-              <div className="skip-mode-row" role="group" aria-label="跳过方式">
-                {(
-                  [
-                    { value: 'off', label: '关闭' },
-                    { value: 'prompt', label: '提示' },
-                    { value: 'auto', label: '自动' },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.value}
-                    type="button"
-                    className={`player-panel-tab${skipCfg.mode === m.value ? ' is-active' : ''}`}
-                    data-focusable
-                    onClick={() => setSkipCfg((c) => ({ ...c, mode: m.value }))}
-                  >
-                    {m.label}
-                  </button>
-                ))}
+              <p className="skip-form-hint">
+                片头、片尾时间按作品（片名 + 年份）记忆，在不同来源之间通用；仅对本片生效。当前视频时长{' '}
+                {duration > 0 ? formatTime(duration) : '未知'}。
+              </p>
+              <p className="skip-form-hint subtle">
+                时间格式 HH:MM:SS 或 MM:SS，留空表示不设置；片尾结束留空表示直到视频结束。
+              </p>
+
+              <div className="skip-mode-group">
+                <span className="skip-mode-label">片头跳过</span>
+                <div className="skip-mode-row" role="group" aria-label="片头跳过方式">
+                  {SKIP_MODES.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`player-panel-tab${skipDraft.introMode === m ? ' is-active' : ''}`}
+                      aria-pressed={skipDraft.introMode === m}
+                      data-focusable
+                      onClick={() => setSkipDraft((d) => ({ ...d, introMode: m }))}
+                    >
+                      {SKIP_MODE_LABEL[m]}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <label className="skip-field">
-                <span>片头结束（秒）</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={skipCfg.intro}
-                  aria-label="片头结束秒数"
-                  onChange={(e) =>
-                    setSkipCfg((c) => ({ ...c, intro: Math.max(0, Math.round(Number(e.target.value) || 0)) }))
-                  }
-                />
-              </label>
-              <label className="skip-field">
-                <span>片尾开始（秒，距结尾）</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={skipCfg.outro}
-                  aria-label="片尾开始秒数"
-                  onChange={(e) =>
-                    setSkipCfg((c) => ({ ...c, outro: Math.max(0, Math.round(Number(e.target.value) || 0)) }))
-                  }
-                />
-              </label>
+              <SkipTimeField
+                field="introStart"
+                label="片头开始"
+                placeholder="00:00"
+                value={skipDraft.introStart}
+                error={skipErrors.introStart}
+                onChange={setDraftField}
+                onStep={stepDraftField}
+                onNow={setDraftFieldNow}
+                onTest={testDraftJump}
+              />
+              <SkipTimeField
+                field="introEnd"
+                label="片头结束"
+                placeholder="MM:SS"
+                value={skipDraft.introEnd}
+                error={skipErrors.introEnd}
+                onChange={setDraftField}
+                onStep={stepDraftField}
+                onNow={setDraftFieldNow}
+                onTest={testDraftJump}
+              />
+
+              <div className="skip-mode-group">
+                <span className="skip-mode-label">片尾跳过</span>
+                <div className="skip-mode-row" role="group" aria-label="片尾跳过方式">
+                  {SKIP_MODES.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`player-panel-tab${skipDraft.outroMode === m ? ' is-active' : ''}`}
+                      aria-pressed={skipDraft.outroMode === m}
+                      data-focusable
+                      onClick={() => setSkipDraft((d) => ({ ...d, outroMode: m }))}
+                    >
+                      {SKIP_MODE_LABEL[m]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <SkipTimeField
+                field="outroStart"
+                label="片尾开始"
+                placeholder="MM:SS"
+                value={skipDraft.outroStart}
+                error={skipErrors.outroStart}
+                onChange={setDraftField}
+                onStep={stepDraftField}
+                onNow={setDraftFieldNow}
+                onTest={testDraftJump}
+              />
+              <SkipTimeField
+                field="outroEnd"
+                label="片尾结束（留空 = 到结尾）"
+                placeholder="留空"
+                value={skipDraft.outroEnd}
+                error={skipErrors.outroEnd}
+                onChange={setDraftField}
+                onStep={stepDraftField}
+                onNow={setDraftFieldNow}
+                onTest={testDraftJump}
+              />
+
               <div className="skip-form-actions">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  data-focusable
-                  onClick={() => {
-                    const dur = durRef.current;
-                    const intro = Math.min(skipCfg.intro, Math.max(0, dur - 2));
-                    const outro = Math.min(skipCfg.outro, Math.max(0, dur - intro - 1));
-                    const next = { ...skipCfg, intro, outro };
-                    saveSkipConfig(next);
-                  }}
-                >
+                <button type="button" className="btn btn-primary" data-focusable onClick={saveSkipDraft}>
                   保存
                 </button>
                 <button
                   type="button"
                   className="btn btn-soft"
                   data-focusable
-                  onClick={() => {
-                    const reset = { ...DEFAULT_SKIP };
-                    setSkipCfg(reset);
-                    saveSkipConfig(reset);
-                  }}
+                  disabled={!skipHasOverride}
+                  onClick={restoreDefaultSkip}
+                  title="清除本片单独设置，恢复全局默认"
                 >
-                  重置
+                  恢复默认
                 </button>
               </div>
+              <p className="skip-form-note">
+                {skipHasOverride
+                  ? '本片已有单独设置。'
+                  : `当前沿用全局默认：片头「${SKIP_MODE_LABEL[readPlayerPrefs().defaultIntroMode]}」· 片尾「${SKIP_MODE_LABEL[readPlayerPrefs().defaultOutroMode]}」。`}
+                全局默认可在「设置 → 播放」中修改。
+              </p>
             </div>
           ) : panelTab === 'lines' ? (
-            lines.length === 0 ? (
-              <div className="player-panel-empty">没有可用的播放线路</div>
-            ) : (
-              lines.map((l, i) => (
-                <button
-                  key={`${l.name}:${i}`}
-                  type="button"
-                  className={`player-line-item${i === safeLine ? ' is-active' : ''}`}
-                  data-focusable
-                  onClick={() => {
-                    switchLine(i);
-                    setPanelTab('episodes');
-                  }}
-                >
-                  <span className="idx">{String(i + 1).padStart(2, '0')}</span>
-                  <span className="grow">{l.name || `线路 ${i + 1}`}</span>
-                  <small>{l.episodes.length} 集</small>
-                </button>
-              ))
-            )
+            <>
+              {sources.length > 1 && (
+                <>
+                  <div className="player-panel-subhead">来源（切换后保留进度）</div>
+                  {sources.map((s) => {
+                    const active = detail
+                      ? s.key === playerSourceKey(detail.item.site_id, detail.item.key)
+                      : false;
+                    const busy = sourceSwitchingKey === s.key;
+                    return (
+                      <button
+                        key={s.key}
+                        type="button"
+                        className={`player-source-item${active ? ' is-active' : ''}`}
+                        data-focusable
+                        disabled={busy}
+                        onClick={() => {
+                          if (!active) void switchSource(s);
+                        }}
+                      >
+                        <span className="idx">
+                          {busy ? <span className="spinner sm" /> : <Server size={14} />}
+                        </span>
+                        <span className="grow">
+                          {s.siteName}
+                          {s.sourceName ? <small className="player-source-sub"> · {s.sourceName}</small> : null}
+                        </span>
+                        {active ? <small>当前</small> : <small>{busy ? '切换中…' : '切换'}</small>}
+                      </button>
+                    );
+                  })}
+                  <div className="player-panel-subhead">线路</div>
+                </>
+              )}
+              {lines.length === 0 ? (
+                <div className="player-panel-empty">没有可用的播放线路</div>
+              ) : (
+                lines.map((l, i) => (
+                  <button
+                    key={`${l.name}:${i}`}
+                    type="button"
+                    className={`player-line-item${i === safeLine ? ' is-active' : ''}`}
+                    data-focusable
+                    onClick={() => {
+                      switchLine(i);
+                      setPanelTab('episodes');
+                    }}
+                  >
+                    <span className="idx">{String(i + 1).padStart(2, '0')}</span>
+                    <span className="grow">{l.name || `线路 ${i + 1}`}</span>
+                    <small>{l.episodes.length} 集</small>
+                  </button>
+                ))
+              )}
+            </>
           ) : episodes.length === 0 ? (
             <div className="player-panel-empty">该线路没有剧集</div>
           ) : (
@@ -1820,6 +2374,81 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
           )}
         </div>
       </aside>
+
+      {helpOpen && (
+        <div
+          className="player-help-layer"
+          role="dialog"
+          aria-modal="true"
+          aria-label="快捷键说明"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setHelpOpen(false);
+          }}
+        >
+          <div className="player-help-card">
+            <div className="player-help-head">
+              <h3>快捷键</h3>
+              <button
+                type="button"
+                className="player-btn sm"
+                onClick={() => setHelpOpen(false)}
+                aria-label="关闭快捷键说明"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <ul className="player-help-list">
+              <li>
+                <kbd>空格</kbd> / <kbd>K</kbd>
+                <span>播放 / 暂停</span>
+              </li>
+              <li>
+                <kbd>←</kbd> / <kbd>→</kbd>
+                <span>后退 / 前进 10 秒（按住 Shift 为 30 秒）</span>
+              </li>
+              <li>
+                <kbd>↑</kbd> / <kbd>↓</kbd>
+                <span>音量加 / 减</span>
+              </li>
+              <li>
+                <kbd>M</kbd>
+                <span>静音 / 取消静音</span>
+              </li>
+              <li>
+                <kbd>F</kbd>
+                <span>切换全屏</span>
+              </li>
+              <li>
+                <kbd>N</kbd> / <kbd>PageDown</kbd>
+                <span>下一集</span>
+              </li>
+              <li>
+                <kbd>P</kbd> / <kbd>PageUp</kbd>
+                <span>上一集</span>
+              </li>
+              <li>
+                <kbd>L</kbd>
+                <span>打开线路 / 来源面板</span>
+              </li>
+              <li>
+                <kbd>E</kbd>
+                <span>打开选集面板</span>
+              </li>
+              <li>
+                <kbd>?</kbd>
+                <span>显示 / 关闭本说明</span>
+              </li>
+              <li>
+                <kbd>Esc</kbd>
+                <span>关闭面板 / 说明；再按一次关闭播放器</span>
+              </li>
+            </ul>
+            <p className="player-help-note">
+              双击画面切换全屏，单击画面播放 / 暂停；片头 / 片尾提示出现时可直接点击提示卡片上的按钮。
+            </p>
+          </div>
+        </div>
+      )}
 
       {extOpen && detail && episode && (
         <div className="player-modal-layer">

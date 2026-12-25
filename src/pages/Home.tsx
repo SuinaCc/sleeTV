@@ -6,24 +6,40 @@ import { Shelf } from '../components/Shelf';
 import { StateView } from '../components/ui';
 import { ImportModal } from '../components/ImportModal';
 import { call, errorMessage } from '../lib/ipc';
-import { formatTime, progressRatio, timeAgo } from '../lib/format';
+import {
+  categoryKindOf,
+  fetchCatalogPage,
+  fetchCategories,
+  fetchKindItems,
+  isTopLevelCategory,
+  itemDedupeKey,
+  mergeMediaItems,
+  yearOf,
+} from '../lib/catalog';
+import { formatTime, isFinished, progressRatio, timeAgo } from '../lib/format';
+import { titleIdentity, readTitleMemory } from '../lib/playback';
 import { useStore } from '../store';
-import type { Category, Favorite, MediaItem, Page, WatchHistory } from '../types';
+import type { Category, CollectionKind, Favorite, MediaItem, Page, WatchHistory } from '../types';
 
 interface CategoryShelf {
   category: Category;
   items: MediaItem[];
 }
 
-const MAX_SHELVES = 5;
-const SHELF_PAGE_SIZE = 14;
+type KindItems = Record<CollectionKind, MediaItem[]>;
 
-function favoriteToItem(f: Favorite): MediaItem {
+const EMPTY_KINDS: KindItems = { movie: [], series: [], anime: [] };
+const KINDS: CollectionKind[] = ['movie', 'series', 'anime'];
+const SHELF_LIMIT = 14;
+const SHELF_PAGE_SIZE = 14;
+const HERO_MAX = 5;
+
+function favoriteToItem(f: Favorite, siteName?: string): MediaItem {
   return {
     key: f.item_key,
     site_id: f.site_id,
     site_key: f.site_key,
-    site_name: f.site_key,
+    site_name: siteName || f.site_key,
     source_id: f.source_id,
     source_name: '',
     title: f.title,
@@ -40,6 +56,10 @@ function favoriteToItem(f: Favorite): MediaItem {
     description: '',
     alt_sources: [],
   };
+}
+
+function byYearDesc(list: MediaItem[]): MediaItem[] {
+  return list.slice().sort((a, b) => (Number(yearOf(b)) || 0) - (Number(yearOf(a)) || 0));
 }
 
 function HomeSkeleton() {
@@ -72,101 +92,358 @@ export function Home() {
   const {
     activeSite,
     enabledSites,
-    activeSource,
     sources,
+    sites: allSites,
     navigate,
     openPlayer,
     catalogVersion,
     libraryVersion,
     refreshMeta,
+    bumpLibrary,
+    toast,
   } = useStore();
 
-  const siteId = activeSite?.id ?? 0;
-  const siteAvailable = activeSite?.available !== false;
+  const availableSites = useMemo(() => enabledSites.filter((s) => s.available), [enabledSites]);
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [shelves, setShelves] = useState<CategoryShelf[]>([]);
+  const [kindItems, setKindItems] = useState<KindItems>(EMPTY_KINDS);
+  const [genericShelves, setGenericShelves] = useState<CategoryShelf[]>([]);
+  const [failedSites, setFailedSites] = useState(0);
   const [history, setHistory] = useState<WatchHistory[]>([]);
   const [favorites, setFavorites] = useState<Favorite[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [importOpen, setImportOpen] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<number>(0);
   const reqRef = useRef(0);
+  const libraryReqRef = useRef(0);
+  const favBusyRef = useRef(false);
 
-  const load = useCallback(async () => {
-    if (!siteId || !siteAvailable) {
+  // ----- catalog aggregation (cross-source, content-first) -----
+  const loadCatalog = useCallback(async () => {
+    const req = ++reqRef.current;
+    if (availableSites.length === 0) {
       setLoading(false);
-      setShelves([]);
+      setKindItems(EMPTY_KINDS);
+      setGenericShelves([]);
+      setFailedSites(0);
       setError(null);
       return;
     }
-    const req = ++reqRef.current;
     setLoading(true);
     setError(null);
     try {
-      const [cats, hist, favs] = await Promise.all([
-        call<Category[]>('catalog_categories', { siteId }),
-        call<Page<WatchHistory>>('history_list', { page: 1, pageSize: 12 }).catch(() => null),
-        call<Page<Favorite>>('favorite_list', { targetType: 'vod', page: 1, pageSize: 14 }).catch(() => null),
-      ]);
-      if (req !== reqRef.current) return;
-      setHistory((hist?.items ?? []).filter((h) => h.available !== false));
-      setFavorites(favs?.items ?? []);
+      const primarySiteId =
+        activeSite && availableSites.some((s) => s.id === activeSite.id) ? activeSite.id : availableSites[0].id;
 
-      const pick = cats.filter((c) => c.name.trim().length > 0).slice(0, MAX_SHELVES);
-      const pages = await Promise.all(
-        pick.map((c) =>
-          call<Page<MediaItem>>('catalog_list', {
-            siteId,
-            categoryId: c.id,
-            page: 1,
-            pageSize: SHELF_PAGE_SIZE,
-          }).catch(() => null),
-        ),
+      const siteResults = await Promise.all(
+        availableSites.map(async (site) => {
+          try {
+            const cats = await fetchCategories(site.id);
+            const perKind = await Promise.all(
+              KINDS.map(async (k) => {
+                try {
+                  const res = await fetchKindItems(site.id, cats, k, SHELF_PAGE_SIZE);
+                  return { k, items: res.items };
+                } catch {
+                  return { k, items: [] as MediaItem[] };
+                }
+              }),
+            );
+            return { siteId: site.id, cats, perKind, failed: false as const };
+          } catch (e) {
+            return { siteId: site.id, cats: null, perKind: [], failed: true as const, message: errorMessage(e) };
+          }
+        }),
       );
       if (req !== reqRef.current) return;
-      const next: CategoryShelf[] = [];
-      pick.forEach((c, i) => {
-        const items = pages[i]?.items ?? [];
-        if (items.length > 0) next.push({ category: c, items });
+
+      const acc: Record<CollectionKind, MediaItem[]> = { movie: [], series: [], anime: [] };
+      let failed = 0;
+      let primaryCats: Category[] | null = null;
+      let fallbackCats: Category[] | null = null;
+      let fallbackSiteId = primarySiteId;
+      for (const r of siteResults) {
+        if (r.failed) {
+          failed += 1;
+          continue;
+        }
+        if (r.cats && !fallbackCats) {
+          fallbackCats = r.cats;
+          fallbackSiteId = r.siteId;
+        }
+        if (r.siteId === primarySiteId && r.cats) primaryCats = r.cats;
+        for (const pk of r.perKind) acc[pk.k].push(...pk.items);
+      }
+
+      if (failed === availableSites.length) {
+        setFailedSites(failed);
+        setKindItems(EMPTY_KINDS);
+        setGenericShelves([]);
+        setError((siteResults[0] as { message?: string })?.message || '所有来源都加载失败');
+        return;
+      }
+
+      // Extra categories outside 电影/剧集/动漫 (e.g. 纪录片, 综艺) from the
+      // active site keep their own shelves so nothing existing is lost.
+      const catsForGeneric = primaryCats ?? fallbackCats ?? [];
+      const genericCats = catsForGeneric
+        .filter((c) => c.name.trim() && categoryKindOf(c.name) === null && isTopLevelCategory(c, catsForGeneric))
+        .slice(0, 2);
+      const genericSiteId = primaryCats ? primarySiteId : fallbackSiteId;
+      const genericPages = await Promise.all(
+        genericCats.map(async (c): Promise<CategoryShelf> => {
+          try {
+            const p = await fetchCatalogPage(genericSiteId, c.id, 1, SHELF_PAGE_SIZE);
+            return { category: c, items: p.items.filter((it) => !it.is_folder) };
+          } catch {
+            return { category: c, items: [] as MediaItem[] };
+          }
+        }),
+      );
+      if (req !== reqRef.current) return;
+
+      setKindItems({
+        movie: mergeMediaItems(acc.movie),
+        series: mergeMediaItems(acc.series),
+        anime: mergeMediaItems(acc.anime),
       });
-      setShelves(next);
+      setGenericShelves(genericPages.filter((g) => g.items.length > 0));
+      setFailedSites(failed);
       setUpdatedAt(Date.now());
     } catch (e) {
       if (req !== reqRef.current) return;
       setError(errorMessage(e));
-      setShelves([]);
+      setKindItems(EMPTY_KINDS);
+      setGenericShelves([]);
     } finally {
       if (req === reqRef.current) setLoading(false);
     }
-  }, [siteId, siteAvailable]);
+  }, [availableSites, activeSite]);
 
   useEffect(() => {
-    void load();
-  }, [load, catalogVersion, reloadKey]);
+    void loadCatalog();
+  }, [loadCatalog, catalogVersion, reloadKey]);
 
-  const openDetail = (item: MediaItem) => {
-    navigate({ name: 'detail', siteId: item.site_id, itemKey: item.key, item });
-  };
+  // ----- library (history / favorites) -----
+  const loadLibrary = useCallback(async () => {
+    const req = ++libraryReqRef.current;
+    try {
+      const [hist, favs] = await Promise.all([
+        call<Page<WatchHistory>>('history_list', { page: 1, pageSize: 60 }).catch(() => null),
+        call<Page<Favorite>>('favorite_list', { targetType: 'vod', page: 1, pageSize: 200 }).catch(() => null),
+      ]);
+      if (req !== libraryReqRef.current) return;
+      if (hist) setHistory(hist.items ?? []);
+      if (favs) setFavorites(favs.items ?? []);
+    } catch {
+      /* library sections are optional on the home page */
+    }
+  }, []);
 
-  const playItem = (item: MediaItem) => {
-    openPlayer({ kind: 'vod', item, lineIndex: 0, episodeIndex: 0, startPosition: 0 });
-  };
+  useEffect(() => {
+    void loadLibrary();
+  }, [loadLibrary, libraryVersion]);
+
+  // ----- derived lists -----
+  const sortedKinds = useMemo(
+    () => ({
+      movie: byYearDesc(kindItems.movie),
+      series: byYearDesc(kindItems.series),
+      anime: byYearDesc(kindItems.anime),
+    }),
+    [kindItems],
+  );
 
   const heroItems = useMemo(() => {
     const out: MediaItem[] = [];
     const seen = new Set<string>();
-    for (const s of shelves) {
-      for (const it of s.items) {
-        const id = `${it.site_id}:${it.key}`;
-        if (seen.has(id)) continue;
-        seen.add(id);
-        out.push(it);
-        if (out.length >= 5) return out;
+    const add = (it: MediaItem) => {
+      if (out.length >= HERO_MAX) return;
+      const k = itemDedupeKey(it);
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push(it);
+    };
+    for (let i = 0; i < 2; i++) {
+      for (const k of KINDS) {
+        const it = sortedKinds[k][i];
+        if (it) add(it);
+      }
+    }
+    for (const shelf of genericShelves) {
+      for (const it of shelf.items) add(it);
+    }
+    return out;
+  }, [sortedKinds, genericShelves]);
+
+  const discovery = useMemo(() => {
+    const out: MediaItem[] = [];
+    const seen = new Set<string>();
+    const ptr: Record<CollectionKind, number> = { movie: 0, series: 0, anime: 0 };
+    let progressed = true;
+    while (progressed && out.length < SHELF_LIMIT) {
+      progressed = false;
+      for (const k of KINDS) {
+        const list = sortedKinds[k];
+        while (ptr[k] < list.length) {
+          const it = list[ptr[k]++];
+          const key = itemDedupeKey(it);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          out.push(it);
+          progressed = true;
+          break;
+        }
+        if (out.length >= SHELF_LIMIT) break;
       }
     }
     return out;
-  }, [shelves]);
+  }, [sortedKinds]);
+
+  const recent = useMemo(() => {
+    const all: MediaItem[] = [];
+    for (const k of KINDS) all.push(...kindItems[k]);
+    for (const shelf of genericShelves) all.push(...shelf.items);
+    const seen = new Set<string>();
+    const merged: MediaItem[] = [];
+    for (const it of byYearDesc(all)) {
+      const key = itemDedupeKey(it);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(it);
+      if (merged.length >= SHELF_LIMIT) break;
+    }
+    return merged;
+  }, [kindItems, genericShelves]);
+
+  // 接着看: one card per work (merged across sources by title+year), newest first.
+  const continueList = useMemo(() => {
+    const seen = new Set<string>();
+    const out: WatchHistory[] = [];
+    for (const h of history) {
+      const key = titleIdentity(h.item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (isFinished(h.position_sec, h.duration_sec)) continue;
+      if (!(h.position_sec > 1)) continue;
+      out.push(h);
+      if (out.length >= 12) break;
+    }
+    return out;
+  }, [history]);
+
+  // ----- favorites -----
+  const favoriteMatch = useCallback(
+    (it: MediaItem): Favorite | undefined =>
+      favorites.find(
+        (f) =>
+          (f.site_id === it.site_id && f.item_key === it.key) ||
+          (it.alt_sources ?? []).some((r) => r.site_id === f.site_id && r.item_key === f.item_key),
+      ),
+    [favorites],
+  );
+
+  const toggleFavorite = useCallback(
+    async (it: MediaItem) => {
+      if (favBusyRef.current) return;
+      favBusyRef.current = true;
+      const existing = favoriteMatch(it);
+      try {
+        const res = await call<{ favorited: boolean; favorite?: Favorite }>('favorite_toggle', {
+          targetType: 'vod',
+          itemKey: existing ? existing.item_key : it.key,
+          title: existing ? existing.title : it.title,
+          coverUrl: existing ? existing.cover_url : it.cover_url,
+          siteKey: existing ? existing.site_key : it.site_key,
+          siteId: existing ? existing.site_id : it.site_id,
+          sourceId: existing ? existing.source_id : it.source_id,
+          subtitle: existing ? existing.subtitle : it.remarks,
+        });
+        if (existing && !res.favorited) {
+          setFavorites((prev) => prev.filter((f) => f.id !== existing.id));
+          toast('已移出片单', 'info');
+        } else if (res.favorited) {
+          const fav = res.favorite;
+          if (fav) setFavorites((prev) => [fav, ...prev.filter((f) => f.id !== fav.id)]);
+          toast('已加入片单', 'success');
+        }
+        bumpLibrary();
+      } catch (e) {
+        toast(errorMessage(e), 'error');
+      } finally {
+        favBusyRef.current = false;
+      }
+    },
+    [favoriteMatch, bumpLibrary, toast],
+  );
+
+  // ----- navigation / playback actions -----
+  const openDetail = useCallback(
+    (item: MediaItem) => {
+      navigate({ name: 'detail', siteId: item.site_id, itemKey: item.key, item });
+    },
+    [navigate],
+  );
+
+  const playItem = useCallback(
+    (item: MediaItem) => {
+      // Prefer resuming the work at its last playable position/source.
+      const id = titleIdentity(item);
+      const resumable = history.find(
+        (h) =>
+          titleIdentity(h.item) === id &&
+          h.available !== false &&
+          h.position_sec > 1 &&
+          !isFinished(h.position_sec, h.duration_sec),
+      );
+      if (resumable) {
+        openPlayer({
+          kind: 'vod',
+          item: resumable.item,
+          lineIndex: resumable.line_index,
+          episodeIndex: resumable.episode_index,
+          startPosition: resumable.position_sec,
+          skipResumePrompt: true,
+        });
+        return;
+      }
+      const mem = readTitleMemory(item);
+      openPlayer({
+        kind: 'vod',
+        item,
+        lineIndex: mem?.lineIndex ?? 0,
+        episodeIndex: 0,
+        startPosition: 0,
+      });
+    },
+    [history, openPlayer],
+  );
+
+  const openHistoryCard = useCallback(
+    (h: WatchHistory) => {
+      if (h.available === false) {
+        toast(`「${h.item.title}」的原来源暂不可用，已为你搜索其他可用来源`, 'info');
+        navigate({ name: 'search', keyword: h.item.title });
+        return;
+      }
+      openPlayer({
+        kind: 'vod',
+        item: h.item,
+        lineIndex: h.line_index,
+        episodeIndex: h.episode_index,
+        startPosition: h.position_sec,
+        skipResumePrompt: true,
+      });
+    },
+    [navigate, openPlayer, toast],
+  );
+
+  const siteNameByKey = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const s of allSites) m.set(s.key, s.name);
+    return m;
+  }, [allSites]);
 
   // ----- empty states -----
   if (!sources.length) {
@@ -178,7 +455,7 @@ export function Home() {
           </div>
           <h2>欢迎使用 SleeTV</h2>
           <p>
-            SleeTV 不内置任何内容源或示例内容。导入一份 JSON 配置后，就能在这里看到站点分类、推荐内容、继续观看与收藏。
+            SleeTV 不内置任何内容源或示例内容。导入一份 JSON 配置后，就能在这里看到精选推荐、继续观看、电影、剧集、动漫与片单。
           </p>
           <div className="row" style={{ gap: 10, marginTop: 8 }}>
             <button type="button" className="btn btn-primary btn-lg" data-focusable data-autofocus onClick={() => setImportOpen(true)}>
@@ -202,12 +479,12 @@ export function Home() {
     );
   }
 
-  if (!siteId || !activeSite) {
+  if (enabledSites.length === 0) {
     return (
       <div className="page">
         <div className="page-head">
           <div>
-            <h1 className="page-title">首页</h1>
+            <h1 className="page-title">现在观看</h1>
             <div className="page-sub">当前配置源没有启用的站点</div>
           </div>
         </div>
@@ -226,20 +503,26 @@ export function Home() {
   }
 
   const hasContent = heroItems.length > 0;
-  const historyAvailable = history.length > 0;
+  const historyAvailable = continueList.length > 0;
   const favAvailable = favorites.length > 0;
+  const noneAvailable = availableSites.length === 0;
+  const shelfMovies = sortedKinds.movie.slice(0, SHELF_LIMIT);
+  const shelfSeries = sortedKinds.series.slice(0, SHELF_LIMIT);
+  const shelfAnime = sortedKinds.anime.slice(0, SHELF_LIMIT);
+  const favShelf = favorites.slice(0, SHELF_LIMIT);
+  const sourceCount = Math.max(1, availableSites.length - failedSites);
 
   return (
     <div className="page">
       {loading && !hasContent && !historyAvailable && !favAvailable ? (
         <HomeSkeleton />
-      ) : !siteAvailable ? (
+      ) : noneAvailable ? (
         <StateView
           kind="source-invalid"
-          title={`「${activeSite.name}」在桌面端不可用`}
+          title="已启用的站点在桌面端不可用"
           description={
-            activeSite.unavailable_reason ||
-            '该站点依赖 Android 专有扩展（Spider / 插件），SleeTV 不会加载或执行此类扩展。'
+            activeSite?.unavailable_reason ||
+            '这些站点依赖 Android 专有扩展（Spider / 插件），SleeTV 不会加载或执行此类扩展。可以到配置源启用其他站点。'
           }
           actions={
             <>
@@ -252,10 +535,10 @@ export function Home() {
             </>
           }
         />
-      ) : error && !hasContent ? (
+      ) : error && !hasContent && !historyAvailable && !favAvailable ? (
         <StateView
           kind="network"
-          title={`无法加载「${activeSite.name}」的内容`}
+          title="无法加载内容"
           description={error}
           actions={
             <>
@@ -272,70 +555,135 @@ export function Home() {
       ) : (
         <>
           {hasContent ? (
-            <Hero items={heroItems} onPlay={playItem} onDetails={openDetail} />
+            <Hero
+              items={heroItems}
+              onPlay={playItem}
+              onDetails={openDetail}
+              isFavorited={(it) => Boolean(favoriteMatch(it))}
+              onToggleFavorite={(it) => void toggleFavorite(it)}
+            />
           ) : (
             <div className="welcome fade-in" style={{ marginTop: 24 }}>
               <div className="welcome-icon">
                 <Clapperboard size={30} />
               </div>
-              <h2>{activeSite.name} 暂无分类内容</h2>
+              <h2>暂无可展示的内容</h2>
               <p>
-                这个站点没有返回可展示的分类或影片。可以尝试切换站点、刷新配置源，或检查该站点是否暂时不可用。
+                已启用的站点没有返回可展示的分类或影片。可以尝试刷新配置源，或者按站点分类浏览。
               </p>
               <div className="row" style={{ gap: 10, marginTop: 8 }}>
                 <button type="button" className="btn btn-primary" data-focusable data-autofocus onClick={() => setReloadKey((k) => k + 1)}>
                   <RefreshCw size={16} />
                   重新加载
                 </button>
-                <button type="button" className="btn btn-soft" data-focusable onClick={() => navigate({ name: 'browse', siteId: activeSite.id })}>
-                  打开浏览页
-                </button>
+                {availableSites[0] && (
+                  <button type="button" className="btn btn-soft" data-focusable onClick={() => navigate({ name: 'browse', siteId: availableSites[0].id })}>
+                    按站点分类浏览
+                  </button>
+                )}
               </div>
             </div>
           )}
 
           {historyAvailable && (
-            <Shelf title="继续观看">
-              {history.map((h, i) => {
+            <Shelf title="接着看" subtitle="跨来源续播 · 恢复上次的来源、线路与进度">
+              {continueList.map((h, i) => {
+                const unavailable = h.available === false;
                 const ratio = progressRatio(h.position_sec, h.duration_sec);
                 const ep = h.episode_name || (h.line_name ? h.line_name : '继续播放');
                 const timePart =
                   h.duration_sec > 0
                     ? `${formatTime(h.position_sec)} / ${formatTime(h.duration_sec)}`
                     : formatTime(h.position_sec);
+                const sourceLabel = h.item.site_name || siteNameByKey.get(h.item.site_key) || h.line_name;
                 return (
                   <WideCard
                     key={`${h.id}:${h.item.site_id}:${h.item.key}`}
                     item={h.item}
                     episodeLabel={ep}
-                    timeLabel={`${timePart} · ${timeAgo(h.updated_at)}`}
-                    subLabel={[h.item.site_name || h.line_name, timeAgo(h.updated_at)].filter(Boolean).join(' · ')}
+                    timeLabel={unavailable ? '原来源当前不可用' : `${timePart} · ${timeAgo(h.updated_at)}`}
+                    subLabel={[sourceLabel, h.line_name && h.line_name !== ep ? h.line_name : '', timeAgo(h.updated_at)]
+                      .filter(Boolean)
+                      .join(' · ')}
                     progress={ratio}
+                    unavailable={unavailable}
                     autoFocus={i === 0}
-                    onOpen={() =>
-                      openPlayer({
-                        kind: 'vod',
-                        item: h.item,
-                        lineIndex: h.line_index,
-                        episodeIndex: h.episode_index,
-                        startPosition: h.position_sec,
-                        skipResumePrompt: true,
-                      })
-                    }
+                    onOpen={() => openHistoryCard(h)}
                   />
                 );
               })}
             </Shelf>
           )}
 
+          {discovery.length > 0 && (
+            <Shelf title="为你发现" subtitle={`来自 ${sourceCount} 个来源 · 按内容汇总`}>
+              {discovery.map((it) => (
+                <PosterCard
+                  key={`${it.site_id}:${it.key}`}
+                  item={it}
+                  onOpen={openDetail}
+                  autoFocus={!historyAvailable && !favAvailable && it === discovery[0]}
+                />
+              ))}
+            </Shelf>
+          )}
+
+          {shelfMovies.length > 0 && (
+            <Shelf
+              title="热门电影"
+              subtitle={`${shelfMovies.length} 部`}
+              actionLabel="查看全部"
+              onAction={() => navigate({ name: 'collection', kind: 'movie' })}
+            >
+              {shelfMovies.map((it) => (
+                <PosterCard key={`${it.site_id}:${it.key}`} item={it} onOpen={openDetail} />
+              ))}
+            </Shelf>
+          )}
+
+          {shelfSeries.length > 0 && (
+            <Shelf
+              title="热门剧集"
+              subtitle={`${shelfSeries.length} 部`}
+              actionLabel="查看全部"
+              onAction={() => navigate({ name: 'collection', kind: 'series' })}
+            >
+              {shelfSeries.map((it) => (
+                <PosterCard key={`${it.site_id}:${it.key}`} item={it} onOpen={openDetail} />
+              ))}
+            </Shelf>
+          )}
+
+          {shelfAnime.length > 0 && (
+            <Shelf
+              title="热门动漫"
+              subtitle={`${shelfAnime.length} 部`}
+              actionLabel="查看全部"
+              onAction={() => navigate({ name: 'collection', kind: 'anime' })}
+            >
+              {shelfAnime.map((it) => (
+                <PosterCard key={`${it.site_id}:${it.key}`} item={it} onOpen={openDetail} />
+              ))}
+            </Shelf>
+          )}
+
+          {recent.length > 0 && (
+            <Shelf title="最近更新" subtitle="按年份排序 · 各来源内容">
+              {recent.map((it) => (
+                <PosterCard key={`${it.site_id}:${it.key}`} item={it} onOpen={openDetail} />
+              ))}
+            </Shelf>
+          )}
+
           {favAvailable && (
             <Shelf
-              title="最近收藏"
+              title="我的片单"
+              subtitle={`${favorites.length} 部收藏`}
               actionLabel="查看全部"
               onAction={() => navigate({ name: 'favorites', tab: 'vod' })}
             >
-              {favorites.map((f) => {
-                const item = favoriteToItem(f);
+              {favShelf.map((f) => {
+                const item = favoriteToItem(f, siteNameByKey.get(f.site_key));
                 return (
                   <PosterCard
                     key={f.id}
@@ -348,37 +696,34 @@ export function Home() {
             </Shelf>
           )}
 
-          {shelves.map((s, si) => (
+          {genericShelves.map((s) => (
             <Shelf
               key={s.category.id}
               title={s.category.name}
+              subtitle="当前站点分类"
               actionLabel="查看全部"
               onAction={() =>
                 navigate({
                   name: 'browse',
-                  siteId: activeSite.id,
+                  siteId: availableSites[0]?.id ?? activeSite?.id ?? 0,
                   categoryId: s.category.id,
                   categoryName: s.category.name,
                 })
               }
             >
-              {s.items.map((it, i) => (
-                <PosterCard
-                  key={`${it.site_id}:${it.key}`}
-                  item={it}
-                  onOpen={openDetail}
-                  autoFocus={!historyAvailable && !favAvailable && si === 0 && i === 0}
-                />
+              {s.items.map((it) => (
+                <PosterCard key={`${it.site_id}:${it.key}`} item={it} onOpen={openDetail} />
               ))}
             </Shelf>
           ))}
 
-          {hasContent && (
-            <div className="row" style={{ justifyContent: 'center', marginTop: 18, gap: 10 }}>
+          {(hasContent || historyAvailable || favAvailable) && (
+            <div className="row" style={{ justifyContent: 'center', marginTop: 18, gap: 10, flexWrap: 'wrap' }}>
               <span className="home-refresh-note">
                 <RefreshCw size={12} />
-                {activeSource ? `${activeSource.name} · ` : ''}
-                {enabledSites.length} 个站点 · {updatedAt ? `刷新于 ${timeAgo(updatedAt / 1000)}` : ''}
+                {sourceCount} 个来源
+                {failedSites > 0 ? ` · ${failedSites} 个加载失败` : ''}
+                {updatedAt ? ` · 刷新于 ${timeAgo(updatedAt / 1000)}` : ''}
               </span>
               <button
                 type="button"
@@ -390,15 +735,17 @@ export function Home() {
                 <RefreshCw size={13} />
                 刷新
               </button>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                data-focusable
-                onClick={() => navigate({ name: 'browse', siteId: activeSite.id })}
-              >
-                浏览全部
-                <ArrowRight size={13} />
-              </button>
+              {availableSites[0] && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  data-focusable
+                  onClick={() => navigate({ name: 'browse', siteId: availableSites[0].id })}
+                >
+                  按站点分类浏览
+                  <ArrowRight size={13} />
+                </button>
+              )}
             </div>
           )}
         </>

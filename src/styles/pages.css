@@ -1436,3 +1436,605 @@ html[data-perf='true'] .detail-ambient-img {
     width: auto;
   }
 }
+
+/* ==========================================================================
+   Content-first browsing overhaul: shared link button, search idle,
+   collection filters, detail source/line/episode, settings preference chips.
+   No color literals — tokens.css only.
+   ========================================================================== */
+
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent-bright);
+  outline: none;
+  transition: background-color var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-fast) var(--ease-standard);
+}
+.link-btn:hover {
+  background: var(--accent-soft);
+}
+.link-btn:focus-visible,
+.link-btn:focus {
+  background: var(--accent-soft);
+  box-shadow: var(--shadow-focus);
+  transform: scale(1.03);
+}
+
+/* --------------------------------------------------------------------------
+   Search — idle state
+   -------------------------------------------------------------------------- */
+.search-idle {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  margin-top: 6px;
+}
+.search-recent-block,
+.search-suggest-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.search-idle-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.search-idle-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
+.search-idle-head h3 svg {
+  color: var(--text-secondary);
+  flex: none;
+}
+.recent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.recent-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--bg-chip);
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+.recent-chip:hover {
+  background: var(--bg-card-hover);
+}
+.recent-chip-main {
+  height: 34px;
+  max-width: 260px;
+  padding: 0 6px 0 14px;
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  outline: none;
+}
+.recent-chip-main:focus-visible,
+.recent-chip-main:focus {
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+.recent-chip-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 34px;
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  color: var(--text-tertiary);
+  outline: none;
+  transition: color var(--dur-fast), background-color var(--dur-fast);
+}
+.recent-chip-x:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+.recent-chip-x:focus-visible,
+.recent-chip-x:focus {
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+}
+.search-scope-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.search-scope-row .search-tip {
+  flex: 1;
+  min-width: 200px;
+}
+
+/* --------------------------------------------------------------------------
+   Collection (电影 / 剧集 / 动漫)
+   -------------------------------------------------------------------------- */
+.collection-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.collection-quick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.collection-quick .chips-scroll {
+  flex: 1 1 320px;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.collection-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-left: auto;
+}
+.collection-sort {
+  display: inline-flex;
+  align-items: center;
+}
+.collection-sort .select {
+  width: auto;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-chip);
+  border-color: transparent;
+  font-size: 13px;
+  font-weight: 600;
+}
+.collection-sort .select:hover {
+  background-color: var(--bg-card-hover);
+  border-color: transparent;
+}
+.collection-sort .select:focus {
+  background-color: var(--bg-card-hover);
+  border-color: var(--border-strong);
+}
+.filter-toggle.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+.filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.filter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+.filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.filter-group-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: var(--text-tertiary);
+}
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-chip);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  outline: none;
+  transition: transform var(--dur-micro) var(--ease-spring), background-color var(--dur-micro) var(--ease-standard),
+    color var(--dur-micro) var(--ease-standard), box-shadow var(--dur-micro) var(--ease-standard);
+}
+.filter-chip:hover {
+  background: var(--bg-card-hover);
+  color: var(--text-primary);
+  transform: scale(1.03);
+}
+.filter-chip:focus-visible,
+.filter-chip:focus {
+  background: var(--bg-card-hover);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-focus);
+  transform: scale(1.05);
+}
+.filter-chip.is-active {
+  background: var(--bg-chip-active);
+  color: var(--text-inverse);
+}
+.filter-chip.is-active:focus {
+  color: var(--text-inverse);
+}
+.filter-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--divider);
+}
+.filter-hint {
+  flex: 1;
+  min-width: 220px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+.filter-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.active-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.active-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  outline: none;
+  transition: background-color var(--dur-fast) var(--ease-standard), box-shadow var(--dur-fast) var(--ease-standard),
+    transform var(--dur-fast) var(--ease-standard);
+}
+.active-filter-chip svg {
+  opacity: 0.85;
+  flex: none;
+}
+.active-filter-chip:hover {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.active-filter-chip:focus-visible,
+.active-filter-chip:focus {
+  box-shadow: var(--shadow-focus);
+  transform: scale(1.04);
+}
+.active-filters-clear {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  outline: none;
+  transition: background-color var(--dur-fast), color var(--dur-fast), box-shadow var(--dur-fast);
+}
+.active-filters-clear:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+.active-filters-clear:focus-visible,
+.active-filters-clear:focus {
+  color: var(--text-primary);
+  background: var(--bg-card-hover);
+  box-shadow: var(--shadow-focus);
+}
+.collection-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 20px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.collection-summary-err {
+  color: var(--warning);
+  font-weight: 600;
+}
+.collection-err-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: var(--warning-soft);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+.collection-err-list b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   Detail — source cards, episode chunk tabs, watched markers
+   -------------------------------------------------------------------------- */
+.chip-source {
+  background: var(--accent-soft);
+  color: var(--accent-bright);
+}
+.src-list {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 6px 4px 10px;
+  margin: -6px -4px -10px;
+  scroll-snap-type: x proximity;
+  scroll-padding: 0 4px;
+  scrollbar-width: none;
+}
+.src-list::-webkit-scrollbar {
+  display: none;
+}
+.src-card {
+  flex: none;
+  width: 268px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 12px 12px 13px;
+  border-radius: 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  text-align: left;
+  outline: none;
+  scroll-snap-align: start;
+  transition: transform var(--dur-micro) var(--ease-spring), background-color var(--dur-micro) var(--ease-standard),
+    box-shadow var(--dur-micro) var(--ease-standard), border-color var(--dur-micro) var(--ease-standard);
+}
+.src-card:hover {
+  background: var(--bg-card-hover);
+  transform: translateY(-1px);
+}
+.src-card:focus-visible,
+.src-card:focus {
+  background: var(--bg-card-hover);
+  box-shadow: var(--shadow-focus);
+  transform: scale(1.025);
+}
+.src-card.is-active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 52%, transparent);
+}
+.src-card:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+.src-card.is-active:disabled {
+  opacity: 1;
+}
+.src-card.is-error {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+}
+.src-card-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-chip);
+  color: var(--text-secondary);
+  flex: none;
+}
+.src-card.is-active .src-card-icon {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.src-card.is-error .src-card-icon {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.src-card-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.src-card-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.src-now {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.src-card-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.src-card-check {
+  color: var(--accent-bright);
+  flex: none;
+}
+.src-card-arrow {
+  color: var(--text-tertiary);
+  flex: none;
+}
+.src-card.is-error .src-card-arrow {
+  color: var(--danger);
+}
+.detail-section-hint {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-tertiary);
+}
+.ep-range-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ep-range-tab {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-chip);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  transition: transform var(--dur-micro) var(--ease-spring), background-color var(--dur-micro) var(--ease-standard),
+    color var(--dur-micro) var(--ease-standard), box-shadow var(--dur-micro) var(--ease-standard);
+}
+.ep-range-tab:hover {
+  background: var(--bg-card-hover);
+  color: var(--text-primary);
+  transform: scale(1.04);
+}
+.ep-range-tab:focus-visible,
+.ep-range-tab:focus {
+  background: var(--bg-card-hover);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-focus);
+  transform: scale(1.06);
+}
+.ep-range-tab.is-active {
+  background: var(--bg-chip-active);
+  color: var(--text-inverse);
+}
+.ep-range-tab.is-active:focus {
+  color: var(--text-inverse);
+}
+.ep-done {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  color: var(--success);
+  flex: none;
+}
+.episode-btn.is-active .ep-done {
+  color: var(--text-inverse);
+  opacity: 0.82;
+}
+
+/* --------------------------------------------------------------------------
+   Settings — preference chips (default speed)
+   -------------------------------------------------------------------------- */
+.pref-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  max-width: 340px;
+}
+.pref-chips .chip-btn {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+/* --------------------------------------------------------------------------
+   Responsive adjustments for the overhauled pages
+   -------------------------------------------------------------------------- */
+@media (max-width: 1120px) {
+  .collection-quick .chips-scroll {
+    flex-basis: 100%;
+  }
+  .collection-controls {
+    margin-left: 0;
+  }
+  .detail-section-head {
+    align-items: flex-start;
+  }
+}
+@media (max-width: 760px) {
+  .search-hero {
+    flex-wrap: wrap;
+  }
+  .search-hero .select {
+    width: 100% !important;
+    height: 44px !important;
+  }
+  .search-submit {
+    height: 44px;
+    flex: 1;
+  }
+  .src-card {
+    width: 232px;
+  }
+  .filter-panel {
+    padding: 14px;
+  }
+  .filter-panel-foot {
+    align-items: flex-start;
+  }
+  .collection-sort {
+    display: none;
+  }
+  .episode-grid {
+    grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+  }
+}

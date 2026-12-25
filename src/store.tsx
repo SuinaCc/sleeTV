@@ -58,6 +58,8 @@ export function serializeRoute(r: Route): string {
       return 'home';
     case 'browse':
       return `browse:${r.siteId}:${r.categoryId ?? ''}`;
+    case 'collection':
+      return `collection:${r.kind}`;
     case 'detail':
       return `detail:${r.siteId}:${r.itemKey}`;
     case 'search':
@@ -94,6 +96,11 @@ export function parseRoute(s: string): Route | null {
       const itemKey = parts.slice(2).join(':');
       if (!Number.isFinite(siteId) || siteId <= 0 || !itemKey) return null;
       return { name: 'detail', siteId, itemKey };
+    }
+    case 'collection': {
+      const kind = parts[1];
+      if (kind !== 'movie' && kind !== 'series' && kind !== 'anime') return null;
+      return { name: 'collection', kind };
     }
     case 'search':
       return { name: 'search' };

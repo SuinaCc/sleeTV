@@ -340,6 +340,9 @@ export interface ConfigChangedEvent {
 
 export type ThemeMode = 'deep' | 'light' | 'system';
 
+/** Content-first sections: 电影 / 剧集 / 动漫. */
+export type CollectionKind = 'movie' | 'series' | 'anime';
+
 export interface AppSettings {
   theme: ThemeMode;
   reduce_motion: boolean;
@@ -358,6 +361,7 @@ export interface AppSettings {
 export type Route =
   | { name: 'home' }
   | { name: 'browse'; siteId: number; categoryId?: string; categoryName?: string }
+  | { name: 'collection'; kind: CollectionKind }
   | { name: 'search'; keyword?: string; siteKey?: string }
   | { name: 'detail'; siteId: number; itemKey: string; item?: MediaItem; autoPlay?: boolean }
   | { name: 'live'; channelId?: number }
@@ -375,6 +379,8 @@ export interface VodPlayerRequest {
   startPosition: number;
   /** Optional pre-fetched detail so the player can switch lines/episodes immediately. */
   detail?: Detail;
+  /** Other known sources of the same work (for in-player 来源 switching). */
+  altSources?: SiteRef[];
   /** If true, skip the resume prompt even when startPosition > 0. */
   skipResumePrompt?: boolean;
 }

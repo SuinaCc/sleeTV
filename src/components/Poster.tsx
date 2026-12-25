@@ -1,5 +1,5 @@
 import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Film, Layers, Play } from 'lucide-react';
+import { AlertTriangle, Film, Layers, Play, Search } from 'lucide-react';
 import { usePoster } from '../lib/poster';
 import { clamp, posterInitial, tintClass } from '../lib/format';
 import type { MediaItem } from '../types';
@@ -126,8 +126,8 @@ export function PosterCard({ item, onOpen, showSource, autoFocus, progress, badg
         <PosterMedia url={item.cover_url} siteId={item.site_id} title={item.title} />
         {remarks ? <span className="poster-badge">{remarks}</span> : null}
         {altCount > 1 ? (
-          <span className="poster-topright">
-            <Layers size={11} /> {altCount}
+          <span className="poster-topright" title={`可在 ${altCount} 个来源播放`}>
+            <Layers size={11} /> {altCount} 个来源
           </span>
         ) : null}
         {ratio > 0 ? (
@@ -164,20 +164,34 @@ export interface WideCardProps {
   progress: number;
   onOpen: () => void;
   autoFocus?: boolean;
+  /** The remembered source is no longer available; clicking offers recovery. */
+  unavailable?: boolean;
 }
 
-export function WideCard({ item, coverUrl, episodeLabel, timeLabel, subLabel, progress, onOpen, autoFocus }: WideCardProps) {
+export function WideCard({
+  item,
+  coverUrl,
+  episodeLabel,
+  timeLabel,
+  subLabel,
+  progress,
+  onOpen,
+  autoFocus,
+  unavailable,
+}: WideCardProps) {
   const ratio = clamp(progress, 0, 1);
   return (
     <button
       type="button"
-      className="wide-card"
+      className={`wide-card${unavailable ? ' is-unavailable' : ''}`}
       data-focusable
       data-autofocus={autoFocus ? 'true' : undefined}
       onClick={onOpen}
       onPointerMove={handleTiltMove}
       onPointerLeave={handleTiltLeave}
-      aria-label={`继续播放 ${item.title} ${episodeLabel}`}
+      aria-label={
+        unavailable ? `原来源不可用，重新选择来源 ${item.title}` : `继续播放 ${item.title} ${episodeLabel}`
+      }
     >
       <div className="wide-frame">
         <PosterMedia
@@ -189,8 +203,14 @@ export function WideCard({ item, coverUrl, episodeLabel, timeLabel, subLabel, pr
         <div className="wide-fade" />
         <div className="wide-sheen" />
         <div className="wide-play">
-          <Play size={20} fill="currentColor" />
+          {unavailable ? <Search size={19} /> : <Play size={20} fill="currentColor" />}
         </div>
+        {unavailable && (
+          <div className="wide-unavailable">
+            <AlertTriangle size={13} />
+            <span>来源不可用 · 重新选择</span>
+          </div>
+        )}
         <div className="wide-info">
           <b>{episodeLabel}</b>
           {timeLabel && <small>{timeLabel}</small>}

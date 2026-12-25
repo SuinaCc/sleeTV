@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Heart, Play, RefreshCw, Trash2, Tv } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Bookmark, Play, RefreshCw, Trash2, Tv } from 'lucide-react';
 import { PosterCard, WideCard } from '../components/Poster';
 import { Segmented, StateView, LoadingBlock, PosterSkeletons } from '../components/ui';
 import { call, errorMessage } from '../lib/ipc';
 import { formatTime, parseJsonSafe, progressRatio, timeAgo } from '../lib/format';
+import { titleIdentity } from '../lib/playback';
 import { useStore } from '../store';
 import type { Favorite, LiveChannel, MediaItem, Page, WatchHistory } from '../types';
 
@@ -123,7 +124,7 @@ export function FavoritesPage({ tab: initialTab }: { tab?: 'vod' | 'live' }) {
       }
       setItems((prev) => prev.filter((x) => x.id !== f.id));
       bumpLibrary();
-      toast('已取消收藏', 'info');
+      toast(f.target_type === 'live' ? '已取消收藏该直播频道' : '已移出片单', 'info');
     } catch (e) {
       toast(errorMessage(e), 'error');
     } finally {
@@ -135,9 +136,13 @@ export function FavoritesPage({ tab: initialTab }: { tab?: 'vod' | 'live' }) {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">收藏</h1>
+          <h1 className="page-title">片单</h1>
           <div className="page-sub">
-            {loading ? '正在加载收藏…' : `${items.length} 个${tab === 'live' ? '直播频道' : '影视'}收藏`}
+            {loading
+              ? '正在加载片单…'
+              : tab === 'live'
+                ? `直播收藏 · ${items.length} 个频道`
+                : `影视片单 · ${items.length} 部作品 · 仅保存在本机`}
           </div>
         </div>
         <div className="page-head-actions">
@@ -146,7 +151,7 @@ export function FavoritesPage({ tab: initialTab }: { tab?: 'vod' | 'live' }) {
             className="icon-btn"
             data-focusable
             title="刷新"
-            aria-label="刷新收藏"
+            aria-label="刷新片单"
             onClick={() => setReloadKey((k) => k + 1)}
           >
             <RefreshCw size={17} />
@@ -156,7 +161,7 @@ export function FavoritesPage({ tab: initialTab }: { tab?: 'vod' | 'live' }) {
 
       <div className="library-tabs">
         <Segmented
-          ariaLabel="收藏类型"
+          ariaLabel="片单类型"
           value={tab}
           onChange={(v) => setTab(v)}
           options={[
@@ -164,8 +169,8 @@ export function FavoritesPage({ tab: initialTab }: { tab?: 'vod' | 'live' }) {
               value: 'vod',
               label: (
                 <>
-                  <Heart size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
-                  影视收藏
+                  <Bookmark size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
+                  影视
                 </>
               ),
               autofocus: true,
@@ -192,7 +197,7 @@ export function FavoritesPage({ tab: initialTab }: { tab?: 'vod' | 'live' }) {
       ) : error ? (
         <StateView
           kind="network"
-          title="无法加载收藏"
+          title="无法加载片单"
           description={error}
           actions={
             <button type="button" className="btn btn-primary" data-focusable data-autofocus onClick={() => void load()}>
@@ -204,11 +209,11 @@ export function FavoritesPage({ tab: initialTab }: { tab?: 'vod' | 'live' }) {
       ) : items.length === 0 ? (
         <StateView
           kind="empty"
-          title={tab === 'live' ? '还没有收藏的直播频道' : '还没有收藏的影视'}
+          title={tab === 'live' ? '片单里还没有直播频道' : '片单里还没有影视作品'}
           description={
             tab === 'live'
               ? '在「直播」中点击频道右上角的星标即可收藏，常看的频道会出现在这里。'
-              : '在影片详情页点击「收藏」，喜欢的内容就会保存在这里（仅存储在本机）。'
+              : '在详情页或首页点击「加入片单」，喜欢的作品就会保存在这里（仅存储在本机）。'
           }
           actions={
             <button
@@ -216,9 +221,11 @@ export function FavoritesPage({ tab: initialTab }: { tab?: 'vod' | 'live' }) {
               className="btn btn-primary"
               data-focusable
               data-autofocus
-              onClick={() => navigate(tab === 'live' ? { name: 'live' } : { name: 'search' })}
+              onClick={() =>
+                navigate(tab === 'live' ? { name: 'live' } : { name: 'home' })
+              }
             >
-              {tab === 'live' ? '去看看直播' : '去搜索影片'}
+              {tab === 'live' ? '去看看直播' : '去首页发现作品'}
             </button>
           }
         />
@@ -231,8 +238,8 @@ export function FavoritesPage({ tab: initialTab }: { tab?: 'vod' | 'live' }) {
                 type="button"
                 className="icon-btn wide-remove"
                 data-focusable
-                title="取消收藏"
-                aria-label={`取消收藏 ${f.title}`}
+                title="移出片单"
+                aria-label={`将 ${f.title} 移出片单`}
                 disabled={busyId === f.id}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -342,6 +349,11 @@ export function HistoryPage() {
   }, [fetchPage, reloadKey, libraryVersion]);
 
   const continueWatch = (h: WatchHistory) => {
+    if (h.available === false) {
+      toast(`「${h.item.title}」的原来源暂不可用，已为你搜索其他可用来源`, 'info');
+      navigate({ name: 'search', keyword: h.item.title });
+      return;
+    }
     openPlayer({
       kind: 'vod',
       item: h.item,
@@ -352,13 +364,35 @@ export function HistoryPage() {
     });
   };
 
-  const removeOne = async (h: WatchHistory) => {
+  // Merge records of the same work (title + year) across sources: newest first,
+  // and prefer a still-available record when the newest one's source is gone.
+  const grouped = useMemo(() => {
+    const map = new Map<string, { primary: WatchHistory; records: WatchHistory[] }>();
+    const order: string[] = [];
+    for (const h of items) {
+      const k = titleIdentity(h.item) || `id:${h.id}`;
+      const g = map.get(k);
+      if (!g) {
+        map.set(k, { primary: h, records: [h] });
+        order.push(k);
+      } else {
+        g.records.push(h);
+        if (g.primary.available === false && h.available !== false) g.primary = h;
+      }
+    }
+    return order.map((k) => map.get(k)!);
+  }, [items]);
+
+  const removeGroup = async (g: { primary: WatchHistory; records: WatchHistory[] }) => {
+    const ids = g.records.map((r) => r.id);
     try {
-      await call('history_delete', { id: h.id });
-      setItems((prev) => prev.filter((x) => x.id !== h.id));
-      setTotal((t) => Math.max(0, t - 1));
+      for (const id of ids) {
+        await call('history_delete', { id });
+      }
+      setItems((prev) => prev.filter((x) => !ids.includes(x.id)));
+      setTotal((t) => Math.max(0, t - ids.length));
       bumpLibrary();
-      toast('已删除该播放记录', 'info');
+      toast(ids.length > 1 ? `已删除该作品的 ${ids.length} 条播放记录` : '已删除该播放记录', 'info');
     } catch (e) {
       toast(errorMessage(e), 'error');
     }
@@ -395,7 +429,9 @@ export function HistoryPage() {
         <div>
           <h1 className="page-title">观看历史</h1>
           <div className="page-sub">
-            {loading ? '正在加载历史记录…' : `${total} 条记录 · 仅保存在本机`}
+            {loading
+              ? '正在加载历史记录…'
+              : `${grouped.length} 部作品 · ${total} 条记录 · 仅保存在本机`}
           </div>
         </div>
         <div className="page-head-actions">
@@ -451,14 +487,20 @@ export function HistoryPage() {
       ) : (
         <>
           <div className="wide-grid fade-in">
-            {items.map((h, i) => {
+            {grouped.map((g, i) => {
+              const h = g.primary;
               const ratio = progressRatio(h.position_sec, h.duration_sec);
               const epLabel = h.episode_name || h.line_name || '播放';
               const timeLabel =
                 h.duration_sec > 0
                   ? `${formatTime(h.position_sec)} / ${formatTime(h.duration_sec)}`
                   : formatTime(h.position_sec);
-              const sub = [h.item.site_name || h.item.site_key, h.available === false ? '来源暂不可用' : '', timeAgo(h.updated_at)]
+              const unavailable = h.available === false;
+              const sub = [
+                unavailable ? '原来源暂不可用 · 点击重新选择来源' : h.item.site_name || h.item.site_key,
+                g.records.length > 1 ? `${g.records.length} 条来源记录` : '',
+                timeAgo(h.updated_at),
+              ]
                 .filter(Boolean)
                 .join(' · ');
               return (
@@ -469,6 +511,7 @@ export function HistoryPage() {
                     timeLabel={timeLabel}
                     subLabel={sub}
                     progress={ratio}
+                    unavailable={unavailable}
                     autoFocus={i === 0}
                     onOpen={() => continueWatch(h)}
                   />
@@ -478,7 +521,7 @@ export function HistoryPage() {
                     data-focusable
                     title="删除记录"
                     aria-label={`删除 ${h.item.title} 的观看记录`}
-                    onClick={() => void removeOne(h)}
+                    onClick={() => void removeGroup(g)}
                   >
                     <Trash2 size={15} />
                   </button>

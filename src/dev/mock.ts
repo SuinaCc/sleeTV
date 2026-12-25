@@ -1137,13 +1137,32 @@ function finalizeSearch(job: SearchJob): void {
 
   const total_raw = sortedResults.reduce((n, r) => n + r.items.length, 0);
   const merged: MediaItem[] = [];
-  const byTitle = new Map<string, number>();
+  const seen = new Map<string, number>();
   for (const r of sortedResults) {
     if (r.status !== 'success') continue;
-    for (const it of r.items) {
-      if (!byTitle.has(it.title)) {
-        byTitle.set(it.title, merged.length);
-        merged.push(it);
+    const src = state.sources.find((s) => s.id === r.site.config_source_id);
+    for (const raw of r.items) {
+      const item: MediaItem = { ...raw, alt_sources: [...(raw.alt_sources ?? [])] };
+      const dk = `${item.title.trim().toLowerCase()}\u0001${item.year.trim()}`;
+      const pos = seen.get(dk);
+      if (pos !== undefined) {
+        const existing = merged[pos];
+        if (
+          existing.site_id !== r.site.id &&
+          !existing.alt_sources.some((s) => s.site_id === r.site.id && s.item_key === item.key) &&
+          existing.alt_sources.length < 8
+        ) {
+          existing.alt_sources.push({
+            source_id: r.site.config_source_id,
+            source_name: src?.name ?? '配置源',
+            site_id: r.site.id,
+            site_name: r.site.name,
+            item_key: item.key,
+          });
+        }
+      } else {
+        seen.set(dk, merged.length);
+        merged.push(item);
       }
     }
   }

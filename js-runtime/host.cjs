@@ -24,12 +24,24 @@ function readStdin() {
 }
 
 let REQ = { method: 'homeContent', ruleFile: '', dataDir: os.tmpdir(), siteKey: 'js', args: [] };
-try {
-  const raw = readStdin();
-  if (raw && raw.trim()) REQ = Object.assign(REQ, JSON.parse(raw));
-} catch (e) {
-  stdoutWrite(JSON.stringify({ ok: false, error: { kind: 'bad_request', message: '无法解析 sidecar 请求: ' + e.message } }));
-  process.exit(0);
+const WORKER_MODE = process.argv.includes('--worker');
+function argValue(name) {
+  const prefix = '--' + name + '=';
+  const hit = process.argv.find((a) => typeof a === 'string' && a.startsWith(prefix));
+  return hit ? hit.slice(prefix.length) : '';
+}
+if (WORKER_MODE) {
+  // Persistent per-site worker: request lines arrive on stdin with an `id`.
+  REQ.siteKey = argValue('siteKey') || 'js';
+  REQ.dataDir = argValue('dataDir') || os.tmpdir();
+} else {
+  try {
+    const raw = readStdin();
+    if (raw && raw.trim()) REQ = Object.assign(REQ, JSON.parse(raw));
+  } catch (e) {
+    stdoutWrite(JSON.stringify({ ok: false, error: { kind: 'bad_request', message: '无法解析 sidecar 请求: ' + e.message } }));
+    process.exit(0);
+  }
 }
 
 const DIR = __dirname;
@@ -285,8 +297,13 @@ try {
   logToStderr('[crypto-js] ' + e.message);
 }
 
-function respond(obj) {
-  stdoutWrite(JSON.stringify(obj));
+function respond(obj, id) {
+  const payload = id === undefined || id === null ? obj : Object.assign({ id }, obj);
+  if (WORKER_MODE) {
+    try { stdoutWrite(JSON.stringify(payload) + '\n'); } catch (_) {}
+  } else {
+    stdoutWrite(JSON.stringify(payload));
+  }
 }
 
 let drpy;
@@ -299,27 +316,63 @@ try {
   process.exit(0);
 }
 
-function callEngine() {
-  const ruleSrc = fs.readFileSync(REQ.ruleFile, 'utf8');
+function callEngine(req) {
+  const ruleSrc = fs.readFileSync(req.ruleFile, 'utf8');
   // drpy.init accepts JS source text or URL; pass the rule script text directly.
   drpy.init(ruleSrc);
-  const a = REQ.args || [];
-  switch (REQ.method) {
+  const a = req.args || [];
+  switch (req.method) {
     case 'homeContent': return drpy.home(a[0] === undefined ? true : !!a[0]);
     case 'categoryContent': return drpy.category(a[0], a[1] || '1', a[2] === undefined ? true : !!a[2], a[3] || {});
     case 'detailContent': return drpy.detail(Array.isArray(a[0]) ? a[0][0] : a[0]);
     case 'searchContent': return drpy.search(a[0], !!a[1], a[2] || '1');
     case 'playerContent': return drpy.play(a[0], a[1], a[2] || []);
     case 'homeVideoContent': return drpy.homeVod({});
-    default: throw new Error('unsupported method ' + REQ.method);
+    default: throw new Error('unsupported method ' + req.method);
   }
 }
 
-try {
-  let out = callEngine();
-  if (out && typeof out === 'object') out = JSON.stringify(out);
-  respond({ ok: true, data: typeof out === 'string' ? out : String(out == null ? '' : out) });
-} catch (e) {
-  respond({ ok: false, error: { kind: 'runtime_error', message: String(e && e.message || e), stack: String(e && e.stack || '').slice(0, 1200) } });
+async function handle(req, id) {
+  try {
+    let out = await callEngine(req);
+    if (out && typeof out === 'object') out = JSON.stringify(out);
+    respond({ ok: true, data: typeof out === 'string' ? out : String(out == null ? '' : out) }, id);
+  } catch (e) {
+    respond(
+      { ok: false, error: { kind: 'runtime_error', message: String(e && e.message || e), stack: String(e && e.stack || '').slice(0, 1200) } },
+      id
+    );
+  }
 }
-process.exit(0);
+
+if (WORKER_MODE) {
+  // Keep the worker alive on stray async errors; the Rust side times out and
+  // kills the misbehaving process instead of silently losing it.
+  process.on('uncaughtException', (e) => logToStderr('[uncaughtException] ' + String(e && e.stack || e)));
+  process.on('unhandledRejection', (e) => logToStderr('[unhandledRejection] ' + String(e && e.stack || e)));
+  const readline = require('readline');
+  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  (async () => {
+    for await (const line of rl) {
+      const text = String(line || '').trim();
+      if (!text) continue;
+      let req;
+      let id;
+      try {
+        req = JSON.parse(text);
+        id = req && req.id;
+      } catch (e) {
+        respond({ ok: false, error: { kind: 'bad_request', message: '无法解析 sidecar 请求: ' + e.message } }, null);
+        continue;
+      }
+      const merged = Object.assign({}, REQ, req, { dataDir: REQ.dataDir, siteKey: REQ.siteKey });
+      await handle(merged, id);
+    }
+    process.exit(0);
+  })();
+} else {
+  (async () => {
+    await handle(REQ, undefined);
+    process.exit(0);
+  })();
+}

@@ -1,4 +1,5 @@
 mod adapters;
+mod cache;
 mod commands;
 mod core;
 #[cfg(test)]
@@ -11,6 +12,7 @@ mod model;
 mod net;
 mod pan;
 mod proxy;
+mod scheduler;
 mod spider;
 mod util;
 
@@ -79,6 +81,10 @@ pub fn run() {
             commands::catalog_categories,
             commands::catalog_list,
             commands::vod_detail,
+            commands::vod_detail_cache_peek,
+            commands::vod_detail_cancel,
+            commands::play_cache_invalidate,
+            commands::scheduler_stats,
             commands::catalog_search,
             commands::catalog_search_cancel,
             commands::live_source_import,

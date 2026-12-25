@@ -1,4 +1,5 @@
 use crate::adapters;
+use crate::cache;
 use crate::core::AppCore;
 use crate::db;
 use crate::error::{codes, AppResult, IpcError};
@@ -6,18 +7,57 @@ use crate::model::*;
 use crate::jsruntime;
 use crate::net::{self, Zone};
 use crate::proxy;
+use crate::scheduler::PriorityCell;
 use crate::spider::{self, SiteRuntime};
 use crate::util::*;
 use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------------------
 // VOD playback resolve
 // ---------------------------------------------------------------------------
+
+/// Short-lived resolved playback target cached for 50s and never served stale.
+/// The local proxy session itself is opened fresh on every resolve because the
+/// player closes it on unmount.
+#[derive(Serialize, Deserialize, Clone)]
+struct CachedPlayUrl {
+    url: String,
+    headers: Vec<(String, String)>,
+    kind: String,
+}
+
+fn merge_headers(base: Vec<(String, String)>, extra: Vec<(String, String)>) -> Vec<(String, String)> {
+    let mut headers = base;
+    for (k, v) in extra {
+        if let Some(pos) = headers.iter().position(|(hk, _)| hk.eq_ignore_ascii_case(&k)) {
+            headers[pos].1 = v;
+        } else {
+            headers.push((k, v));
+        }
+    }
+    headers
+}
+
+fn load_ctx_strict(core: &AppCore, site_id: i64) -> AppResult<crate::adapters::SiteCtx> {
+    let conn = core.db.lock().unwrap();
+    let Some((site, _source, ctx)) = db::site_ctx(&conn, site_id) else {
+        return Err(IpcError::new(codes::NOT_FOUND, "站点不存在"));
+    };
+    if !site.enabled {
+        return Err(IpcError::new(codes::SITE_UNAVAILABLE, "站点已停用"));
+    }
+    if !site.available {
+        let code = if site.android_only_fields_ignored { codes::SITE_ANDROID_ONLY } else { codes::SITE_UNAVAILABLE };
+        let msg = site.unavailable_reason.unwrap_or_else(|| "站点不可用".to_string());
+        return Err(IpcError::new(code, msg));
+    }
+    Ok(ctx)
+}
 
 pub async fn play_resolve(
     core: &Arc<AppCore>,
@@ -25,46 +65,42 @@ pub async fn play_resolve(
     item_key: Option<String>,
     line_index: usize,
     episode_index: usize,
+    prio: &PriorityCell,
+    group: Option<&str>,
 ) -> AppResult<PlayResolveResult> {
-    let ctx = {
-        let conn = core.db.lock().unwrap();
-        let Some((site, _source, ctx)) = db::site_ctx(&conn, site_id) else {
-            return Err(IpcError::new(codes::NOT_FOUND, "站点不存在"));
-        };
-        if !site.enabled {
-            return Err(IpcError::new(codes::SITE_UNAVAILABLE, "站点已停用"));
-        }
-        if !site.available {
-            let code = if site.android_only_fields_ignored { codes::SITE_ANDROID_ONLY } else { codes::SITE_UNAVAILABLE };
-            let msg = site.unavailable_reason.unwrap_or_else(|| "站点不可用".to_string());
-            return Err(IpcError::new(code, msg));
-        }
-        ctx
-    };
+    let ctx = load_ctx_strict(core, site_id)?;
+    let key = item_key.clone().unwrap_or_default().trim().to_string();
+    if key.is_empty() {
+        return Err(IpcError::new(codes::INVALID_PARAM, "缺少影片标识"));
+    }
 
-    let detail = {
-        // Reuse cached detail when present; otherwise fetch now with the item key.
-        let cached = {
-            let caches = core.caches.lock().unwrap();
-            caches
-                .details
-                .get(&(site_id, item_key.clone().unwrap_or_default()))
-                .filter(|(t, _)| t.elapsed() < Duration::from_secs(1800))
-                .map(|(_, d)| d.clone())
-        };
-        match cached {
-            Some(d) => d,
-            None => {
-                let key = item_key.clone().unwrap_or_default();
-                if key.is_empty() {
-                    return Err(IpcError::new(codes::INVALID_PARAM, "缺少影片标识"));
+    // Detail lookup: tiered cache (fresh or stale, never disk-loss) → single-flight
+    // primary fetch with the same progressive/fallback rules as `vod_detail`.
+    let lines_key = cache::detail_lines_key(site_id, &key);
+    let detail = 'detail: {
+        if let Some(hit) = core.cache.get(&lines_key, &crate::commands::detail_lines_policy(&key)) {
+            if let Ok(d) = serde_json::from_value::<Detail>(hit.value) {
+                if !hit.fresh {
+                    crate::commands::spawn_detail_refresh(core, site_id, key.clone());
                 }
-                let d = crate::commands::fetch_detail_for_ctx(core, &ctx, &key, "").await?;
-                let mut caches = core.caches.lock().unwrap();
-                caches.details.insert((site_id, key), (Instant::now(), d.clone()));
-                d
+                break 'detail d;
             }
         }
+        let (d, lines_ok) = crate::commands::compute_detail_primary(core, site_id, &key, group.unwrap_or(""), prio, group).await?;
+        crate::commands::store_detail(core, site_id, &key, &d, lines_ok);
+        if !lines_ok {
+            crate::commands::spawn_empty_lines_fallback(core, site_id, key.clone(), d.item.title.clone());
+        }
+        d
+    };
+
+    // A cached fallback detail is pinned to the site that produced its lines; use
+    // that site's runtime/headers when resolving, while keeping play-URL cache and
+    // invalidation keyed to the caller's (site_id, item_key).
+    let resolve_ctx = if detail.item.site_id != 0 && detail.item.site_id != site_id {
+        load_ctx_strict(core, detail.item.site_id).unwrap_or_else(|_| ctx.clone())
+    } else {
+        ctx.clone()
     };
 
     let line_count = detail.lines.len();
@@ -72,18 +108,11 @@ pub async fn play_resolve(
         return Err(IpcError::new(codes::PLAY_URL_UNKNOWN, "该影片没有可用的播放线路"));
     }
     let li0 = if line_index < line_count { line_index } else { 0 };
-
-    // Some spiders expose a placeholder line first whose `playerContent` never yields a URL
-    // (e.g. AppTTGuard's line "播放" returns "{}" after 30s, while its "bf"/"ff"/"lz" lines
-    // return real m3u8 links instantly). Try the requested line first; only when it fails to
-    // produce a playable URL, fall back to the following distinct lines. Lines whose episode
-    // URL is identical to one already tried are skipped so login-gated sources do not double
-    // their timeout.
-    let runtime = spider::runtime_of(&ctx);
+    let runtime = spider::runtime_of(&resolve_ctx);
     let max_tries = if runtime == SiteRuntime::Maccms { 1 } else { 4.min(line_count) };
     let mut tried_ep_urls: Vec<String> = Vec::new();
     let mut first_err: Option<IpcError> = None;
-    let mut attempt: Option<(usize, AppResult<PlayResolveResult>)> = None;
+    let mut attempt: Option<AppResult<PlayResolveResult>> = None;
     for step in 0..max_tries {
         let li = (li0 + step) % line_count;
         let line = &detail.lines[li];
@@ -100,10 +129,10 @@ pub async fn play_resolve(
             continue;
         }
         tried_ep_urls.push(raw_url.clone());
-        let res = play_resolve_on_line(core, &ctx, &detail, li, episode_index).await;
+        let res = play_resolve_on_line(core, &resolve_ctx, &detail, li, episode_index, site_id, &key, prio, group).await;
         match res {
             Ok(r) => {
-                attempt = Some((li, Ok(r)));
+                attempt = Some(Ok(r));
                 break;
             }
             Err(e) => {
@@ -113,21 +142,24 @@ pub async fn play_resolve(
             }
         }
     }
-    let (_, result) = match attempt {
-        Some((li, Ok(r))) => (li, r),
-        Some((_, Err(e))) => return Err(e),
-        None => return Err(first_err.unwrap_or_else(|| IpcError::new(codes::PLAY_URL_UNKNOWN, "该线路没有可播放的剧集"))),
-    };
-    Ok(result)
+    match attempt {
+        Some(Ok(r)) => Ok(r),
+        Some(Err(e)) => Err(e),
+        None => Err(first_err.unwrap_or_else(|| IpcError::new(codes::PLAY_URL_UNKNOWN, "该线路没有可播放的剧集"))),
+    }
 }
 
-/// Resolves one concrete line/episode of an already-loaded detail into a player-ready result.
+#[allow(clippy::too_many_arguments)]
 async fn play_resolve_on_line(
     core: &Arc<AppCore>,
     ctx: &crate::adapters::SiteCtx,
     detail: &Detail,
     li: usize,
     episode_index: usize,
+    cache_site_id: i64,
+    item_key: &str,
+    prio: &PriorityCell,
+    group: Option<&str>,
 ) -> AppResult<PlayResolveResult> {
     let line_count = detail.lines.len();
     let line = &detail.lines[li];
@@ -141,37 +173,23 @@ async fn play_resolve_on_line(
     if raw_url.is_empty() {
         return Err(IpcError::new(codes::PLAY_URL_UNKNOWN, "播放地址为空"));
     }
-    let runtime = spider::runtime_of(ctx);
-    let allow_local = runtime == SiteRuntime::JavaSpider;
-    let (resolved, spider_headers): (String, Vec<(String, String)>) = match runtime {
-        SiteRuntime::Maccms => {
-            let u = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
-                raw_url.clone()
-            } else {
-                resolve_url(&ctx.api_url, &raw_url)
-            };
-            (u, Vec::new())
-        }
-        SiteRuntime::JavaSpider => {
-            let out = spider::resolve_player(core, ctx, &line.name, &raw_url).await?;
-            (out.url, out.headers)
-        }
-        SiteRuntime::JsSpider => {
-            let out = jsruntime::player(core, ctx, &line.name, &raw_url).await?;
-            (out.url, out.headers)
-        }
-        SiteRuntime::Unsupported(r) => return Err(IpcError::new(codes::SITE_UNAVAILABLE, r.clone())),
-    };
-    let resolved = if resolved.starts_with("http://") || resolved.starts_with("https://") {
-        resolved
-    } else {
-        resolve_url(&ctx.api_url, &resolved)
-    };
-    let kind = guess_kind(&resolved);
+    let target = resolve_play_target(
+        core,
+        ctx,
+        &line.name,
+        &raw_url,
+        cache_site_id,
+        item_key,
+        li,
+        ei,
+        prio,
+        group,
+    )
+    .await?;
     let base = PlayResolveResult {
-        url: resolved.clone(),
+        url: target.url.clone(),
         proxy_url: None,
-        kind: kind.to_string(),
+        kind: target.kind.clone(),
         session_id: None,
         line_index: li,
         line_name: line.name.clone(),
@@ -180,27 +198,100 @@ async fn play_resolve_on_line(
         line_count,
         episode_count,
     };
-    if kind == "unsupported" {
+    if target.kind == "unsupported" {
         return Ok(base);
     }
-
-    // Spider-supplied headers (e.g. Referer / User-Agent from the playing page) take
-    // precedence over the static site headers.
-    let mut headers = adapters::parse_site_headers(&ctx.headers_json);
-    for (k, v) in spider_headers {
-        if let Some(pos) = headers.iter().position(|(hk, _)| hk.eq_ignore_ascii_case(&k)) {
-            headers[pos].1 = v;
-        } else {
-            headers.push((k, v));
-        }
-    }
+    let allow_local = spider::runtime_of(ctx) == SiteRuntime::JavaSpider;
     let ua = net::default_ua(core).await;
-    let opened = proxy::open_proxy_session(core, &resolved, headers, ua, ctx.tls_risk_acknowledged, 6 * 3600, false, allow_local).await?;
+    let opened = proxy::open_proxy_session(
+        core,
+        &target.url,
+        target.headers,
+        ua,
+        ctx.tls_risk_acknowledged,
+        6 * 3600,
+        false,
+        allow_local,
+    )
+    .await?;
     Ok(PlayResolveResult {
         proxy_url: Some(opened.proxy_url),
         session_id: Some(opened.session_id),
         ..base
     })
+}
+
+/// Resolve a raw spider/Maccms episode URL into a playable URL, coalescing
+/// concurrent resolves for the same line/episode/url through the short-lived
+/// play-url cache. Errors are never cached.
+#[allow(clippy::too_many_arguments)]
+async fn resolve_play_target(
+    core: &Arc<AppCore>,
+    ctx: &crate::adapters::SiteCtx,
+    line_name: &str,
+    raw_url: &str,
+    site_id: i64,
+    item_key: &str,
+    li: usize,
+    ei: usize,
+    prio: &PriorityCell,
+    group: Option<&str>,
+) -> AppResult<CachedPlayUrl> {
+    let key = cache::play_url_key(site_id, item_key, li, ei, raw_url);
+    if let Some(hit) = core.cache.get(&key, &cache::PLAY_URL) {
+        if let Ok(t) = serde_json::from_value::<CachedPlayUrl>(hit.value) {
+            return Ok(t);
+        }
+    }
+    let lock = core.cache.flight_lock(&key);
+    let outcome: AppResult<CachedPlayUrl> = {
+        let _flight = lock.lock().await;
+        let recheck = core
+            .cache
+            .get(&key, &cache::PLAY_URL)
+            .and_then(|h| serde_json::from_value::<CachedPlayUrl>(h.value).ok());
+        if let Some(t) = recheck {
+            Ok(t)
+        } else {
+            let runtime = spider::runtime_of(ctx);
+            let computed: AppResult<(String, Vec<(String, String)>)> = match runtime {
+                SiteRuntime::Maccms => {
+                    let u = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+                        raw_url.to_string()
+                    } else {
+                        resolve_url(&ctx.api_url, raw_url)
+                    };
+                    Ok((u, Vec::new()))
+                }
+                SiteRuntime::JavaSpider => {
+                    let out = spider::resolve_player_prio(core, ctx, line_name, raw_url, prio, group).await?;
+                    Ok((out.url, out.headers))
+                }
+                SiteRuntime::JsSpider => {
+                    let out = jsruntime::player_prio(core, ctx, line_name, raw_url, prio, group).await?;
+                    Ok((out.url, out.headers))
+                }
+                SiteRuntime::Unsupported(r) => Err(IpcError::new(codes::SITE_UNAVAILABLE, r.clone())),
+            };
+            match computed {
+                Ok((resolved, spider_headers)) => {
+                    let resolved = if resolved.starts_with("http://") || resolved.starts_with("https://") {
+                        resolved
+                    } else {
+                        resolve_url(&ctx.api_url, &resolved)
+                    };
+                    let kind = guess_kind(&resolved).to_string();
+                    let headers = merge_headers(adapters::parse_site_headers(&ctx.headers_json), spider_headers);
+                    let target = CachedPlayUrl { url: resolved, headers, kind };
+                    core.cache.put(&key, &cache::PLAY_URL, serde_json::to_value(&target).unwrap_or(Value::Null));
+                    Ok(target)
+                }
+                Err(e) => Err(e),
+            }
+        }
+    };
+    core.cache.release_flight(&key, &lock);
+    outcome
 }
 
 // ---------------------------------------------------------------------------

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { call, errorMessage, listenEvent } from './lib/ipc';
+import { resetPrefetchState } from './lib/detailPrefetch';
 import type {
   AppSettings,
   ComplianceStatus,
@@ -518,6 +519,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     (async () => {
       const u1 = await listenEvent<ConfigChangedEvent>('config:changed', () => {
         if (disposed) return;
+        resetPrefetchState();
         loadMeta();
         setCatalogVersion((v) => v + 1);
       });

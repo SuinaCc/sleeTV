@@ -10,6 +10,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { call, errorCode, errorMessage } from '../lib/ipc';
+import { episodeDisplayName } from '../lib/episode';
 import { formatTime } from '../lib/format';
 import { useStore } from '../store';
 import type { ExternalLaunchResult, ExternalPlayerProfile, MediaItem, PlayResolveResult } from '../types';
@@ -127,6 +128,8 @@ export function ExternalLaunch({
           itemKey: item.key,
           lineIndex,
           episodeIndex,
+          requestId: `ext-play-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+          priority: 0,
         });
         resolved = r;
         resolvedRef.current = resolved;
@@ -314,7 +317,7 @@ export function ExternalLaunch({
           <>
             <div className="search-tip">
               即将播放 <b>{item.title}</b>
-              {episodeName ? ` · ${episodeName}` : ''}
+              {episodeName ? ` · ${episodeDisplayName(episodeName, episodeIndex)}` : ''}
               {positionSec > 0 ? `，从 ${formatTime(positionSec)} 继续` : ''}。播放地址会通过本地代理转发给外部播放器。
             </div>
             <div className="ext-options" role="listbox" aria-label="外部播放器">

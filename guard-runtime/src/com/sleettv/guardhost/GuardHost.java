@@ -361,20 +361,27 @@ public final class GuardHost {
     private JSONObject cmdDropPlugin(JSONObject req) throws Exception {
         String jarId = sanitize(req.optString("jarId", ""));
         List<String> keys = new ArrayList<>();
-        for (Map.Entry<String, String> e : spiderClass.entrySet()) {
-            if (e.getValue().startsWith(jarId + "|")) keys.add(e.getKey());
+        synchronized (this) {
+            for (Map.Entry<String, String> e : spiderClass.entrySet()) {
+                if (e.getValue().startsWith(jarId + "|")) keys.add(e.getKey());
+            }
+            plugins.remove(jarId);
         }
         for (String k : keys) {
-            Object s = spiders.remove(k);
-            if (s != null) {
-                try {
-                    s.getClass().getMethod("destroy").invoke(s);
-                } catch (Throwable ignored) {
+            // Same per-instance monitor ordering as cmdInvoke: intern key → spider.
+            synchronized (k.intern()) {
+                Object s = spiders.remove(k);
+                spiderClass.remove(k);
+                if (s != null) {
+                    synchronized (s) {
+                        try {
+                            s.getClass().getMethod("destroy").invoke(s);
+                        } catch (Throwable ignored) {
+                        }
+                    }
                 }
             }
-            spiderClass.remove(k);
         }
-        plugins.remove(jarId);
         return new JSONObject().put("jarId", jarId).put("dropped", keys.size());
     }
 
@@ -382,25 +389,45 @@ public final class GuardHost {
         String siteKey = req.optString("siteKey", "");
         JSONObject out = new JSONObject();
         if (siteKey.isEmpty()) {
-            int n = spiders.size();
-            for (Object s : spiders.values()) {
-                try {
-                    s.getClass().getMethod("destroy").invoke(s);
-                } catch (Throwable ignored) {
+            java.util.LinkedHashSet<String> all = new java.util.LinkedHashSet<>();
+            all.addAll(spiders.keySet());
+            all.addAll(spiderClass.keySet());
+            int n = 0;
+            for (String k : all) {
+                synchronized (k.intern()) {
+                    Object s = spiders.remove(k);
+                    spiderClass.remove(k);
+                    if (s != null) {
+                        synchronized (s) {
+                            try {
+                                s.getClass().getMethod("destroy").invoke(s);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        n++;
+                    }
                 }
             }
-            spiders.clear();
-            spiderClass.clear();
             return out.put("destroyed", n);
         }
-        for (String k : new ArrayList<>(spiders.keySet())) {
+        List<String> candidates = new ArrayList<>(spiders.keySet());
+        for (String k : spiderClass.keySet()) {
+            if (!candidates.contains(k)) candidates.add(k);
+        }
+        for (String k : candidates) {
             if (k.startsWith(siteKey + "|")) {
-                try {
+                synchronized (k.intern()) {
                     Object s = spiders.remove(k);
-                    if (s != null) s.getClass().getMethod("destroy").invoke(s);
-                } catch (Throwable ignored) {
+                    spiderClass.remove(k);
+                    if (s != null) {
+                        synchronized (s) {
+                            try {
+                                s.getClass().getMethod("destroy").invoke(s);
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                    }
                 }
-                spiderClass.remove(k);
                 return out.put("destroyed", 1);
             }
         }
@@ -426,6 +453,19 @@ public final class GuardHost {
         synchronized (instanceKey.intern()) {
             Object spider = spiders.get(instanceKey);
             if (spider == null || "init".equals(method)) {
+                if ("init".equals(method) && spider != null) {
+                    // Re-init replaces the instance; destroy the old spider first while
+                    // holding its monitor (waits for any timed-out Java thread still
+                    // inside it) so embedded proxies/threads are not leaked.
+                    synchronized (spider) {
+                        try {
+                            spider.getClass().getMethod("destroy").invoke(spider);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    spiders.remove(instanceKey);
+                    spiderClass.remove(instanceKey);
+                }
                 spider = ensureInstance(instanceKey, api, ext, jarId, panJson);
                 if ("init".equals(method)) {
                     JSONObject out = new JSONObject();

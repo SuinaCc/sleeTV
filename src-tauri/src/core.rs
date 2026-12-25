@@ -1,18 +1,21 @@
+use crate::cache::TieredCache;
 use crate::db;
 use crate::error::{codes, AppResult, IpcError};
+use crate::jsruntime::WorkerPool;
 use crate::model::*;
 use crate::proxy::ProxyState;
+use crate::scheduler::SiteScheduler;
 use crate::util::now_ts;
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct CachedCatalogPage {
     pub items: Vec<MediaItem>,
     pub total: u64,
@@ -21,27 +24,12 @@ pub struct CachedCatalogPage {
 }
 
 pub struct Caches {
-    pub categories: HashMap<i64, (Instant, Vec<Category>)>,
-    pub catalog_pages: HashMap<(i64, String, u32), (Instant, CachedCatalogPage)>,
-    pub search_results: HashMap<(i64, String, u32), (Instant, Vec<MediaItem>)>,
-    pub details: HashMap<(i64, String), (Instant, Detail)>,
-    /// Per-(site, key) single-flight locks so concurrent `vod_detail` calls (card prefetch
-    /// racing a click, remembered-source restore, retries) share one spider invocation
-    /// instead of serializing inside the plugin runtime.
-    pub detail_locks: HashMap<(i64, String), Arc<tokio::sync::Mutex<()>>>,
     pub cancelled: HashSet<String>,
 }
 
 impl Caches {
     pub fn new() -> Self {
-        Self {
-            categories: HashMap::new(),
-            catalog_pages: HashMap::new(),
-            search_results: HashMap::new(),
-            details: HashMap::new(),
-            detail_locks: HashMap::new(),
-            cancelled: HashSet::new(),
-        }
+        Self { cancelled: HashSet::new() }
     }
     pub fn is_cancelled(&self, request_id: &str) -> bool {
         !request_id.is_empty() && self.cancelled.contains(request_id)
@@ -60,10 +48,14 @@ pub struct AppCore {
     pub proxy: ProxyState,
     pub caches: Mutex<Caches>,
     pub session: Mutex<SessionInfo>,
+    /// Unified tiered cache (memory + optional disk) with single-flight and SWR.
+    pub cache: Arc<TieredCache>,
+    /// Site-level priority scheduler for Java / JS / HTTP site calls.
+    pub scheduler: Arc<SiteScheduler>,
+    /// Persistent per-site Node.js workers for drpy2 JS spiders.
+    pub js_workers: WorkerPool,
     pub poster_sem: tokio::sync::Semaphore,
-    pub search_sem: tokio::sync::Semaphore,
-    pub api_sem: tokio::sync::Semaphore,
-    /// Caps concurrent Node.js host processes so a catalog burst cannot thrash the CPU.
+    /// Caps concurrent one-shot Node.js host processes (fallback mode only).
     pub node_sem: tokio::sync::Semaphore,
 }
 
@@ -84,7 +76,8 @@ impl AppCore {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(dir.join("posters")).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(dir.join("logs")).map_err(|e| e.to_string())?;
-        std::fs::create_dir_all(dir.join("detail-cache")).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(dir.join("cache")).map_err(|e| e.to_string())?;
+        let cache = Arc::new(TieredCache::new(dir.join("cache")));
         let conn = db::open_db(&dir)?;
 
         // --- session marker / crash recovery (PRD 5.6.4) ---
@@ -149,11 +142,10 @@ impl AppCore {
             proxy: ProxyState::new(),
             caches: Mutex::new(Caches::new()),
             session: Mutex::new(info),
+            cache,
+            scheduler: Arc::new(SiteScheduler::new()),
+            js_workers: WorkerPool::new(),
             poster_sem: tokio::sync::Semaphore::new(8),
-            // Search fans out to every enabled site at once; a low cap made the
-            // tail sites wait for a permit before even starting.
-            search_sem: tokio::sync::Semaphore::new(24),
-            api_sem: tokio::sync::Semaphore::new(8),
             node_sem: tokio::sync::Semaphore::new(16),
         }))
     }
@@ -190,7 +182,17 @@ impl AppCore {
         let _ = std::fs::write(marker_path, marker.to_string());
     }
 
+    /// Clear every cached site payload (memory + disk) after config/site/pan
+    /// changes and reset long-lived JS workers so stale rules/credentials are
+    /// not reused.
+    pub fn invalidate_site_caches(&self) -> u64 {
+        let gen = self.cache.bump_generation();
+        self.js_workers.kill_all();
+        gen
+    }
+
     pub fn clean_exit(&self) {
+        self.js_workers.kill_all();
         let marker_path = self.dir.join("session.json");
         let info = self.session.lock().unwrap().clone();
         let marker = json!({

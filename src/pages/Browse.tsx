@@ -40,7 +40,7 @@ export function Browse({ siteId, categoryId, categoryName }: { siteId: number; c
     setCatsState('loading');
     setCatsError(null);
     setActiveCat(categoryId ?? '');
-    call<Category[]>('catalog_categories', { siteId })
+    call<Category[]>('catalog_categories', { siteId, priority: 1 })
       .then((cats) => {
         if (req !== catReqRef.current) return;
         setCategories(cats);
@@ -78,6 +78,7 @@ export function Browse({ siteId, categoryId, categoryName }: { siteId: number; c
           categoryId: cat || undefined,
           page: nextPage,
           pageSize: PAGE_SIZE,
+          priority: 1,
         });
         if (req !== listReqRef.current) return;
         setItems((prev) => {

@@ -2321,6 +2321,10 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       return catalogList(args);
     case 'vod_detail':
       return vodDetail(args);
+    case 'vod_detail_cache_peek':
+      return { basic: null, detail: null, lines_fresh: false };
+    case 'vod_detail_cancel':
+      return { cancelled: true, waiters_cancelled: 0 };
     case 'catalog_search':
       return startSearch(args);
     case 'catalog_search_cancel': {
@@ -2335,6 +2339,10 @@ async function handle(cmd: string, args: Args): Promise<unknown> {
       return saveProgress(args);
     case 'play_report_error':
       return {};
+    case 'play_cache_invalidate':
+      return { invalidated: false, removed: 0 };
+    case 'scheduler_stats':
+      return { scheduler: {}, cache: {}, js_workers: {}, generation: 0 };
     case 'proxy_session_close':
       return {};
     case 'history_list':

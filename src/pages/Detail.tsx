@@ -16,8 +16,8 @@ import {
 import { ExternalLaunch } from '../components/ExternalLaunch';
 import { PosterMedia } from '../components/Poster';
 import { LoadingBlock, StateView } from '../components/ui';
-import { call, errorMessage } from '../lib/ipc';
-import { cancelPrefetch, prefetchDetailByKey } from '../lib/detailPrefetch';
+import { call, errorMessage, listenEvent } from '../lib/ipc';
+import { episodeDisplayName, episodeLabel } from '../lib/episode';
 import { formatTime, isFinished, joinMeta, progressRatio, tintClass } from '../lib/format';
 import { usePoster } from '../lib/poster';
 import {
@@ -27,7 +27,17 @@ import {
   type TitleMemory,
 } from '../lib/playback';
 import { useStore } from '../store';
-import type { Detail, Favorite, MediaItem, Page, PlayLine, SiteRef, WatchHistory } from '../types';
+import type {
+  Detail,
+  DetailPeek,
+  Favorite,
+  MediaItem,
+  Page,
+  PlayLine,
+  SiteRef,
+  VodDetailRefreshedEvent,
+  WatchHistory,
+} from '../types';
 
 export interface DetailPageProps {
   siteId: number;
@@ -55,6 +65,12 @@ interface SourceEntry {
 
 function sourceKey(siteId: number, itemKey: string): string {
   return `${siteId}:${itemKey}`;
+}
+
+let detailRidSeq = 0;
+function nextDetailRid(prefix: string): string {
+  detailRidSeq += 1;
+  return `${prefix}-${Date.now().toString(36)}-${detailRidSeq}`;
 }
 
 function toAltRefs(pool: SourceEntry[], activeSiteId: number, activeItemKey: string): SiteRef[] {
@@ -196,14 +212,22 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
   poolRef.current = pool;
   const switchingRef = useRef(false);
   const loadSeqRef = useRef(0);
+  const activeRidRef = useRef<string | null>(null);
+  const selectedLineRef = useRef(selectedLine);
+  selectedLineRef.current = selectedLine;
+  const selectedEpisodeRef = useRef(selectedEpisode);
+  selectedEpisodeRef.current = selectedEpisode;
 
   const item: MediaItem | null = detail?.item ?? seedItem ?? null;
   const ambientUrl = item?.backdrop_url || item?.cover_url || '';
   const { src: ambientSrc } = usePoster(ambientUrl, item?.site_id ?? siteId);
 
-  // Progressive load: the requested source's lines render as soon as `vod_detail`
-  // returns. History/favorites and a remembered-source restore happen alongside/in the
-  // background so opening a title does not wait on chained round-trips.
+  // Progressive load:
+  //  1. `vod_detail_cache_peek` paints cached metadata / stale lines immediately (no network).
+  //  2. `vod_detail` at user priority 0 fetches or revalidates and returns the full detail;
+  //     stale hits also trigger a deduped backend refresh delivered via
+  //     the `vod_detail:refreshed` event below.
+  //  3. History/favorites and a remembered-source restore run alongside the network call.
   useEffect(() => {
     let cancelled = false;
     const seq = ++loadSeqRef.current;
@@ -219,20 +243,83 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
     setSelectedEpisode(0);
     setEpRange(0);
     setDescExpanded(false);
+
+    // Cancel any request left over from the previous load / source switch.
+    const prevRid = activeRidRef.current;
+    if (prevRid) {
+      activeRidRef.current = null;
+      call('vod_detail_cancel', { requestId: prevRid }).catch(() => {});
+    }
+    const rid = nextDetailRid('detail');
+    activeRidRef.current = rid;
+
     (async () => {
       const histP = call<Page<WatchHistory>>('history_list', { page: 1, pageSize: 200 }).catch(() => null);
       const favP = call<Page<Favorite>>('favorite_list', { targetType: 'vod', page: 1, pageSize: 500 }).catch(() => null);
+
+      // ----- Step 1: paint whatever is already cached -----
+      let peekDetail: Detail | null = null;
+      try {
+        const peek = await call<DetailPeek>('vod_detail_cache_peek', { siteId, itemKey });
+        if (!alive()) return;
+        if (peek?.detail) {
+          peekDetail = peek.detail;
+          let peekPool: SourceEntry[] = [];
+          const seed = seedRef.current;
+          if (seed) peekPool = mergeSourcePool(peekPool, seed, [], false);
+          peekPool = mergeSourcePool(peekPool, peek.detail.item, peek.detail.lines, true);
+          setDetail(peek.detail);
+          setPool(peekPool);
+          const prov = pickInitialSelection(peek.detail, readTitleMemory(peek.detail.item), null);
+          setSelectedLine(prov.li);
+          setSelectedEpisode(prov.ei);
+          setEpRange(Math.floor(prov.ei / EP_CHUNK));
+          // Fresh lines or stale-but-present lines are usable right away; basic-only
+          // cache keeps loading=true so the lines section shows "正在刷新线路…".
+          if (peek.lines_fresh || peek.detail.lines.length > 0) setLoading(false);
+        }
+      } catch {
+        /* cache peek is best-effort */
+      }
+      if (!alive()) return;
+
+      // ----- Step 2: fetch / revalidate -----
       let d: Detail;
       try {
-        d = await call<Detail>('vod_detail', { siteId, itemKey });
+        d = await call<Detail>('vod_detail', {
+          siteId,
+          itemKey,
+          requestId: rid,
+          priority: 0,
+          fresh: reloadKey > 0,
+        });
       } catch (e) {
-        if (!cancelled && seq === loadSeqRef.current) {
+        if (!alive()) return;
+        if (activeRidRef.current === rid) activeRidRef.current = null;
+        if (!peekDetail) {
           setError(errorMessage(e));
           setLoading(false);
+        } else {
+          // Keep the cached payload visible; only surface the error when it has no lines.
+          setLoading(false);
+          if (peekDetail.lines.length === 0) setError(errorMessage(e));
         }
         return;
       }
       if (!alive()) return;
+      if (activeRidRef.current === rid) activeRidRef.current = null;
+      // A background fallback may have delivered lines while we were awaiting;
+      // never overwrite usable lines with an empty result.
+      const curDetail = detailRef.current;
+      if (
+        curDetail &&
+        curDetail.item.site_id === d.item.site_id &&
+        curDetail.item.key === d.item.key &&
+        curDetail.lines.length > 0 &&
+        d.lines.length === 0
+      ) {
+        d = curDetail;
+      }
 
       // Build the source pool from the search-result seed (may carry alt sources) + detail.
       let nextPool: SourceEntry[] = [];
@@ -259,8 +346,16 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
         const memSource = { siteId: mem0.source.site_id, itemKey: mem0.source.item_key };
         const memKey = sourceKey(memSource.siteId, memSource.itemKey);
         if (memKey !== activeKey0 && nextPool.some((e) => e.key === memKey)) {
+          const rid2 = nextDetailRid('detail-mem');
+          activeRidRef.current = rid2;
           try {
-            const d2 = await call<Detail>('vod_detail', memSource);
+            const d2 = await call<Detail>('vod_detail', {
+              siteId: memSource.siteId,
+              itemKey: memSource.itemKey,
+              requestId: rid2,
+              priority: 0,
+            });
+            if (activeRidRef.current === rid2) activeRidRef.current = null;
             if (!alive()) return;
             d = d2;
             nextPool = mergeSourcePool(nextPool, d2.item, d2.lines, true);
@@ -272,6 +367,7 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
             setSelectedEpisode(prov2.ei);
             setEpRange(Math.floor(prov2.ei / EP_CHUNK));
           } catch {
+            if (activeRidRef.current === rid2) activeRidRef.current = null;
             if (!alive()) return;
             /* remembered source failed to load: keep the requested source */
           }
@@ -325,8 +421,72 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
     })();
     return () => {
       cancelled = true;
+      if (seq === loadSeqRef.current) {
+        const r = activeRidRef.current;
+        if (r) {
+          activeRidRef.current = null;
+          call('vod_detail_cancel', { requestId: r }).catch(() => {});
+        }
+      }
     };
   }, [siteId, itemKey, reloadKey, autoPlay, toast]);
+
+  // Unmount: cancel whatever request this page still has in flight (including a
+  // source switch, which increments loadSeqRef).
+  useEffect(() => {
+    return () => {
+      const r = activeRidRef.current;
+      activeRidRef.current = null;
+      if (r) call('vod_detail_cancel', { requestId: r }).catch(() => {});
+    };
+  }, []);
+
+  // Background refresh (stale-while-revalidate): the backend re-fetches stale lines
+  // at background priority and pushes the fresh detail here. Apply it in place while
+  // preserving the user's selected line/episode (clamped to the new list).
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    void listenEvent<VodDetailRefreshedEvent>('vod_detail:refreshed', (p) => {
+      if (disposed || !p || !p.detail) return;
+      if (p.site_id !== siteId || p.item_key !== itemKey) return;
+      const incoming = p.detail;
+      const cur = detailRef.current;
+      if (!cur) return;
+      if (cur.item.site_id !== incoming.item.site_id || cur.item.key !== incoming.item.key) return;
+      if (incoming.lines.length === 0 && cur.lines.length > 0) return;
+      const hadEpisodes = maxEpisodes(cur.lines) > 0;
+      setDetail(incoming);
+      setPool((prev) => mergeSourcePool(prev, incoming.item, incoming.lines, true));
+      if (hadEpisodes) {
+        const li = Math.max(0, Math.min(selectedLineRef.current, Math.max(0, incoming.lines.length - 1)));
+        const epCount = incoming.lines[li]?.episodes.length ?? 0;
+        const ei = epCount > 0 ? Math.max(0, Math.min(selectedEpisodeRef.current, epCount - 1)) : 0;
+        setSelectedLine(li);
+        setSelectedEpisode(ei);
+        setEpRange(Math.floor(ei / EP_CHUNK));
+      } else {
+        const h =
+          histAllRef.current.find(
+            (x) => x.item.site_id === incoming.item.site_id && x.item.key === incoming.item.key,
+          ) ?? null;
+        const sel = pickInitialSelection(incoming, readTitleMemory(incoming.item), h);
+        setSelectedLine(sel.li);
+        setSelectedEpisode(sel.ei);
+        setEpRange(Math.floor(sel.ei / EP_CHUNK));
+      }
+      setLoading(false);
+    })
+      .then((off) => {
+        if (disposed) off();
+        else unlisten = off;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      if (unlisten) unlisten();
+    };
+  }, [siteId, itemKey]);
 
   // Refresh history markers + 片单 state quietly when the player closes or 片单 changes.
   useEffect(() => {
@@ -429,11 +589,23 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
     // Cancel any pending background work from the load effect (remembered-source restore
     // / selection refine) so it cannot overwrite the user's explicit source choice.
     const seq = (loadSeqRef.current += 1);
+    const prevRid = activeRidRef.current;
+    if (prevRid) {
+      activeRidRef.current = null;
+      call('vod_detail_cancel', { requestId: prevRid }).catch(() => {});
+    }
+    const rid = nextDetailRid('detail-switch');
+    activeRidRef.current = rid;
     switchingRef.current = true;
     setSwitchingTo(entry.key);
     setPool((prev) => prev.map((e) => (e.key === entry.key ? { ...e, status: 'loading' } : e)));
     try {
-      const d2 = await call<Detail>('vod_detail', { siteId: entry.siteId, itemKey: entry.itemKey });
+      const d2 = await call<Detail>('vod_detail', {
+        siteId: entry.siteId,
+        itemKey: entry.itemKey,
+        requestId: rid,
+        priority: 0,
+      });
       if (seq !== loadSeqRef.current) return;
       const nextPool = mergeSourcePool(poolRef.current, d2.item, d2.lines, true);
       setDetail(d2);
@@ -461,6 +633,7 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
         'error',
       );
     } finally {
+      if (activeRidRef.current === rid) activeRidRef.current = null;
       if (seq === loadSeqRef.current) {
         switchingRef.current = false;
         setSwitchingTo(null);
@@ -617,7 +790,7 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
     resumePos > 0
       ? `继续播放 · ${formatTime(resumePos)}`
       : episodes.length > 1 && currentEp
-        ? `播放 · ${currentEp.name}`
+        ? `播放 · ${episodeDisplayName(currentEp.name, selectedEpisode)}`
         : '播放';
 
   return (
@@ -757,13 +930,6 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
                   aria-current={active ? 'true' : undefined}
                   disabled={active || busy}
                   onClick={() => void switchSource(e)}
-                  onFocus={() => {
-                    if (!active) prefetchDetailByKey(e.siteId, e.itemKey);
-                  }}
-                  onBlur={() => cancelPrefetch(e.siteId, e.itemKey)}
-                  onPointerEnter={() => {
-                    if (!active) prefetchDetailByKey(e.siteId, e.itemKey);
-                  }}
                   title={active ? `当前来源：${e.siteName}` : `切换到来源：${e.siteName}`}
                 >
                   <span className="src-card-icon">
@@ -901,6 +1067,8 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
                     isCurrent && hist && hist.duration_sec > 0 && !done
                       ? Math.round(progressRatio(hist.position_sec, hist.duration_sec) * 100)
                       : 0;
+                  const label = episodeLabel(ep.name, ei);
+                  const fullName = label.full || label.primary;
                   return (
                     <button
                       key={`${ep.name}:${ei}`}
@@ -909,16 +1077,17 @@ export function DetailPage({ siteId, itemKey, seedItem, autoPlay }: DetailPagePr
                       data-focusable
                       title={
                         isCurrent && hist && hist.position_sec > 0 && !done
-                          ? `${ep.name || `第 ${ei + 1} 集`} · 上次看到 ${formatTime(hist.position_sec)}`
-                          : ep.name || `第 ${ei + 1} 集`
+                          ? `${fullName} · 上次看到 ${formatTime(hist.position_sec)}`
+                          : fullName
                       }
-                      aria-label={`${ep.name || `第 ${ei + 1} 集`}${isCurrent ? '（上次观看）' : ''}`}
+                      aria-label={`${fullName}${isCurrent ? '（上次观看）' : ''}`}
                       onClick={() => {
                         setSelectedEpisode(ei);
                         play(safeLine, ei);
                       }}
                     >
-                      <span>{ep.name || `第 ${ei + 1} 集`}</span>
+                      <span className="ep-main">{label.primary}</span>
+                      {label.secondary && <span className="ep-sub">{label.secondary}</span>}
                       {done && <Check size={12} className="ep-done" />}
                       {pct > 0 && <i className="ep-bar" style={{ width: `${Math.max(4, Math.min(100, pct))}%` }} />}
                     </button>

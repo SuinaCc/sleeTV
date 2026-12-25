@@ -121,7 +121,6 @@ export function PosterCard({ item, onOpen, showSource, autoFocus, progress, badg
       onClick={() => onOpen(item)}
       onFocus={() => prefetchDetail(item)}
       onBlur={() => cancelDetailPrefetch(item)}
-      onPointerEnter={() => prefetchDetail(item)}
       onPointerMove={handleTiltMove}
       onPointerLeave={handleTiltLeave}
       aria-label={[item.title, item.year, item.remarks].filter(Boolean).join(' ')}

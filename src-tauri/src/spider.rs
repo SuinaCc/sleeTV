@@ -19,11 +19,12 @@ use crate::db;
 use crate::error::{codes, AppResult, IpcError};
 use crate::model::*;
 use crate::net::{self, Zone};
+use crate::scheduler::{self, PriorityCell, SchedKind};
 use crate::util::*;
 use base64::Engine as _;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::io::{Read, Write as IoWrite};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -685,7 +686,8 @@ pub async fn prewarm(core: &Arc<AppCore>) {
         }
         // `init` instantiates the spider (runs plugin init, starts its embedded proxy
         // and applies cloud-drive credentials); subsequent detail/player calls reuse it.
-        let _ = invoke(core, &ctx, "init", json!([]), Duration::from_secs(35)).await;
+        let prio = scheduler::priority_cell(scheduler::PRIO_BACKGROUND);
+        let _ = invoke_prio(core, &ctx, "init", json!([]), Duration::from_secs(35), &prio, None).await;
     }
 }
 
@@ -768,21 +770,57 @@ async fn ensure_plugin_file(core: &Arc<AppCore>, ctx: &SiteCtx) -> AppResult<(St
     Ok((actual, path.to_string_lossy().to_string()))
 }
 
+/// Single-flight lock per plugin jar so concurrent sites sharing a jar do not
+/// all race `load_plugin` (and unpack/decrypt the same dex several times).
+fn plugin_load_lock(jar_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
+    let map = LOCKS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut m = map.lock().unwrap();
+    if m.len() > 64 {
+        m.retain(|_, v| Arc::strong_count(v) > 1);
+    }
+    m.entry(jar_id.to_string())
+        .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+        .clone()
+}
+
+fn release_plugin_load_lock(jar_id: &str, lock: &Arc<tokio::sync::Mutex<()>>) {
+    static LOCKS: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
+    if let Some(map) = LOCKS.get() {
+        let mut m = map.lock().unwrap();
+        if let Some(existing) = m.get(jar_id) {
+            if Arc::ptr_eq(existing, lock) && Arc::strong_count(existing) <= 2 {
+                m.remove(jar_id);
+            }
+        }
+    }
+}
+
 async fn ensure_plugin_loaded(core: &Arc<AppCore>, jar_id: &str, jar_path: &str) -> AppResult<()> {
     if loaded_jars().lock().unwrap().contains(jar_id) {
         return Ok(());
     }
-    ensure_runtime_ready(core).await?;
-    let bytes = std::fs::read(jar_path).map_err(|e| IpcError::new(codes::CACHE_ERROR, format!("读取插件缓存失败：{}", e)))?;
-    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-    rpc(
-        core,
-        json!({ "cmd": "load_plugin", "jarId": jar_id, "jarBase64": b64 }),
-        Duration::from_secs(45),
-    )
-    .await?;
-    loaded_jars().lock().unwrap().insert(jar_id.to_string());
-    Ok(())
+    let lock = plugin_load_lock(jar_id);
+    let outcome = async {
+        let _guard = lock.lock().await;
+        if loaded_jars().lock().unwrap().contains(jar_id) {
+            return Ok(());
+        }
+        ensure_runtime_ready(core).await?;
+        let bytes = std::fs::read(jar_path).map_err(|e| IpcError::new(codes::CACHE_ERROR, format!("读取插件缓存失败：{}", e)))?;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        rpc(
+            core,
+            json!({ "cmd": "load_plugin", "jarId": jar_id, "jarBase64": b64 }),
+            Duration::from_secs(45),
+        )
+        .await?;
+        loaded_jars().lock().unwrap().insert(jar_id.to_string());
+        Ok(())
+    }
+    .await;
+    release_plugin_load_lock(jar_id, &lock);
+    outcome
 }
 
 /// Rewrite site `ext` so cloud-drive spiders (玩偶哥哥 / 盘搜 / 我的云盘 …) load the
@@ -826,8 +864,39 @@ pub async fn destroy_all(core: &Arc<AppCore>) {
     let _ = rpc(core, json!({ "cmd": "destroy" }), Duration::from_secs(5)).await;
 }
 
-/// Invoke a CatVod Spider method on the Guard Runtime.
+/// Invoke a CatVod Spider method on the Guard Runtime (default browse priority).
 pub async fn invoke(core: &Arc<AppCore>, ctx: &SiteCtx, method: &str, args: Value, timeout: Duration) -> AppResult<String> {
+    let prio = scheduler::priority_cell(scheduler::PRIO_BROWSE);
+    invoke_prio(core, ctx, method, args, timeout, &prio, None).await
+}
+
+/// Scheduled Guard Runtime invocation: acquires the per-site Java/JS serial
+/// gate, coalesces plugin loading, and quarantines the gate briefly if the RPC
+/// times out (the JVM thread may still be inside the spider monitor).
+pub async fn invoke_prio(
+    core: &Arc<AppCore>,
+    ctx: &SiteCtx,
+    method: &str,
+    args: Value,
+    timeout: Duration,
+    prio: &PriorityCell,
+    group: Option<&str>,
+) -> AppResult<String> {
+    let permit = core
+        .scheduler
+        .acquire(SchedKind::Java, ctx.site_id, prio.clone(), group.map(|s| s.to_string()))
+        .await?;
+    let result = invoke_inner(core, ctx, method, args, timeout).await;
+    if let Err(e) = &result {
+        if e.code == codes::TIMEOUT {
+            permit.java_timeout_quarantine();
+        }
+    }
+    drop(permit);
+    result
+}
+
+async fn invoke_inner(core: &Arc<AppCore>, ctx: &SiteCtx, method: &str, args: Value, timeout: Duration) -> AppResult<String> {
     let (jar_id, jar_path) = ensure_plugin_file(core, ctx).await?;
     let ext = effective_ext(core, ctx);
     for attempt in 0..2 {
@@ -1312,7 +1381,19 @@ async fn resolve_bili_placeholder(core: &Arc<AppCore>, outcome: PlayerOutcome) -
 
 /// Calls `playerContent(flag, id, [])` on the runtime and resolves the result.
 pub async fn resolve_player(core: &Arc<AppCore>, ctx: &SiteCtx, flag: &str, id: &str) -> AppResult<PlayerOutcome> {
-    let raw = invoke(core, ctx, "playerContent", json!([flag, id, []]), Duration::from_secs(75)).await?;
+    let prio = scheduler::priority_cell(scheduler::PRIO_USER);
+    resolve_player_prio(core, ctx, flag, id, &prio, None).await
+}
+
+pub async fn resolve_player_prio(
+    core: &Arc<AppCore>,
+    ctx: &SiteCtx,
+    flag: &str,
+    id: &str,
+    prio: &PriorityCell,
+    group: Option<&str>,
+) -> AppResult<PlayerOutcome> {
+    let raw = invoke_prio(core, ctx, "playerContent", json!([flag, id, []]), Duration::from_secs(75), prio, group).await?;
     // A few spiders return a bare URL string instead of JSON.
     if raw.starts_with("http://") || raw.starts_with("https://") {
         return Ok(PlayerOutcome {

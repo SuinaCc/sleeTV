@@ -175,13 +175,7 @@ fn statuses(core: &AppCore) -> Vec<PanProviderStatus> {
 /// injected credentials take effect immediately (spiders read the cookie once
 /// during `init`).
 async fn notify_changed(core: &Arc<AppCore>) {
-    {
-        let mut caches = core.caches.lock().unwrap();
-        caches.search_results.clear();
-        caches.details.clear();
-        caches.catalog_pages.clear();
-        caches.categories.clear();
-    }
+    core.invalidate_site_caches();
     crate::spider::destroy_all(core).await;
 }
 

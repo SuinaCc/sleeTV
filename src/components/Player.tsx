@@ -33,6 +33,7 @@ import {
   X,
 } from 'lucide-react';
 import { call, errorCode, errorMessage, isTauri } from '../lib/ipc';
+import { episodeDisplayName, episodeLabel } from '../lib/episode';
 import { clamp, formatTime, tintClass } from '../lib/format';
 import {
   SKIP_MODES,
@@ -659,6 +660,7 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
   const [sources, setSources] = useState<PlayerSource[]>(() => initialPlayerSources(request));
   const [sourceSwitchingKey, setSourceSwitchingKey] = useState<string | null>(null);
   const sourceSwitchingRef = useRef(false);
+  const switchRidRef = useRef<string | null>(null);
   const [extOpen, setExtOpen] = useState(false);
   const extOpenRef = useRef(extOpen);
   extOpenRef.current = extOpen;
@@ -731,9 +733,15 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
       return;
     }
     let cancelled = false;
+    const rid = `player-detail-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     setDetailLoading(true);
     setDetailError(null);
-    call<Detail>('vod_detail', { siteId: reqItem.site_id, itemKey: reqItem.key })
+    call<Detail>('vod_detail', {
+      siteId: reqItem.site_id,
+      itemKey: reqItem.key,
+      requestId: rid,
+      priority: 0,
+    })
       .then((d) => {
         if (cancelled) return;
         setDetail(d);
@@ -746,6 +754,7 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
       });
     return () => {
       cancelled = true;
+      call('vod_detail_cancel', { requestId: rid }).catch(() => {});
     };
   }, [reqItem.site_id, reqItem.key, request.detail, detailReload]);
 
@@ -790,14 +799,28 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
     (code: number, reason: string) => {
       if (reportedRef.current) return;
       reportedRef.current = true;
+      const it = itemRef.current;
       call('play_report_error', {
-        siteKey: itemRef.current.site_key || reqItem.site_key,
+        siteKey: it?.site_key || reqItem.site_key,
         errorCode: code,
         reasonType: reason.slice(0, 32),
         lineIndex: lineIdxRef.current,
       }).catch(() => {});
+      // A failed resolve or media error may mean the short-lived play URL or the
+      // cached line list is stale: drop both so the next attempt re-fetches from
+      // the source instead of retrying the same dead URL.
+      const useFallbackSite = Boolean(it && it.site_id && it.site_id !== reqItem.site_id);
+      const targetSiteId = useFallbackSite ? it!.site_id : reqItem.site_id;
+      const targetKey = useFallbackSite ? it!.key : reqItem.key;
+      call('play_cache_invalidate', {
+        siteId: targetSiteId,
+        itemKey: targetKey,
+        lineIndex: lineIdxRef.current,
+        episodeIndex: epIdxRef.current,
+        invalidateLine: true,
+      }).catch(() => {});
     },
-    [reqItem.site_key],
+    [reqItem.site_key, reqItem.site_id, reqItem.key],
   );
 
   // Register the flush hook (called when the window is asked to close).
@@ -826,6 +849,9 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
       if (sid && !keepSessionRef.current) {
         call('proxy_session_close', { sessionId: sid }).catch(() => {});
       }
+      const switchRid = switchRidRef.current;
+      switchRidRef.current = null;
+      if (switchRid) call('vod_detail_cancel', { requestId: switchRid }).catch(() => {});
     };
   }, [saveProgressNow]);
 
@@ -876,7 +902,8 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
           itemKey: useFallbackSite ? fbItem.key : reqItem.key,
           lineIndex: safeLine,
           episodeIndex: safeEp,
-          requestId: `play-${seq}`,
+          requestId: `play-${seq}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          priority: 0,
         });
         if (seq !== seqRef.current) {
           if (res.session_id) call('proxy_session_close', { sessionId: res.session_id }).catch(() => {});
@@ -1499,8 +1526,15 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
     const prevLineName = curDetail.lines[lineIdxRef.current]?.name ?? '';
     const prevLineIdx = lineIdxRef.current;
     const prevEpIdx = epIdxRef.current;
+    const rid = `player-switch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    switchRidRef.current = rid;
     try {
-      const d2 = await call<Detail>('vod_detail', { siteId: src.siteId, itemKey: src.itemKey });
+      const d2 = await call<Detail>('vod_detail', {
+        siteId: src.siteId,
+        itemKey: src.itemKey,
+        requestId: rid,
+        priority: 0,
+      });
       let li = 0;
       if (d2.lines.length > 0) {
         const byName = prevLineName ? d2.lines.findIndex((l) => l.name === prevLineName) : -1;
@@ -1526,6 +1560,7 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
     } catch (e) {
       toast(`切换来源失败：${errorMessage(e)}，已保留当前播放`, 'error');
     } finally {
+      if (switchRidRef.current === rid) switchRidRef.current = null;
       sourceSwitchingRef.current = false;
       setSourceSwitchingKey(null);
     }
@@ -1742,8 +1777,9 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
 
   // ----- render helpers -----
   const title = item.title || '正在播放';
-  const subtitleParts = [line?.name, episode?.name].filter(Boolean).join(' · ');
-  const episodeTitle = episode?.name || '';
+  const episodeDisplay = episode ? episodeDisplayName(episode.name, safeEp) : '';
+  const subtitleParts = [line?.name, episodeDisplay].filter(Boolean).join(' · ');
+  const episodeTitle = episodeDisplay;
   const timeDisplay = currentTime;
 
   const overlay = (() => {
@@ -1961,7 +1997,9 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
             <b>
               {nextCount} 秒后播放下一集
             </b>
-            <small>{episodes[safeEp + 1]?.name || `第 ${safeEp + 2} 集`}</small>
+            <small>
+              {episodeDisplayName(episodes[safeEp + 1]?.name ?? '', safeEp + 1)}
+            </small>
           </div>
           <button type="button" className="player-pill primary" data-focusable onClick={goNext}>
             立即播放
@@ -2420,22 +2458,28 @@ function VodPlayer({ request }: { request: VodPlayerRequest }) {
           ) : episodes.length === 0 ? (
             <div className="player-panel-empty">该线路没有剧集</div>
           ) : (
-            episodes.map((ep, i) => (
-              <button
-                key={`${ep.name}:${i}`}
-                type="button"
-                className={`player-ep-item${i === safeEp ? ' is-active' : ''}`}
-                data-focusable
-                onClick={() => {
-                  switchEpisode(i);
-                  setPanelOpen(false);
-                }}
-              >
-                <span className="idx">{String(i + 1).padStart(2, '0')}</span>
-                <span className="grow">{ep.name || `第 ${i + 1} 集`}</span>
-                {i === safeEp && <small>播放中</small>}
-              </button>
-            ))
+            episodes.map((ep, i) => {
+              const label = episodeLabel(ep.name, i);
+              return (
+                <button
+                  key={`${ep.name}:${i}`}
+                  type="button"
+                  className={`player-ep-item${i === safeEp ? ' is-active' : ''}`}
+                  data-focusable
+                  title={label.full || label.primary}
+                  onClick={() => {
+                    switchEpisode(i);
+                    setPanelOpen(false);
+                  }}
+                >
+                  <span className="idx">{String(i + 1).padStart(2, '0')}</span>
+                  <span className="grow">
+                    {label.secondary ? `${label.primary} · ${label.secondary}` : label.primary}
+                  </span>
+                  {i === safeEp && <small>播放中</small>}
+                </button>
+              );
+            })
           )}
         </div>
       </aside>

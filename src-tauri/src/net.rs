@@ -372,6 +372,28 @@ pub async fn site_api_get(
     params: &[(&str, &str)],
     timeout_dur: Duration,
 ) -> AppResult<serde_json::Value> {
+    let prio = crate::scheduler::priority_cell(crate::scheduler::PRIO_BROWSE);
+    site_api_get_prio(core, ctx, params, timeout_dur, &prio, None).await
+}
+
+/// Scheduled variant of [`site_api_get`] honouring the per-site HTTP gate.
+pub async fn site_api_get_prio(
+    core: &AppCore,
+    ctx: &crate::adapters::SiteCtx,
+    params: &[(&str, &str)],
+    timeout_dur: Duration,
+    prio: &crate::scheduler::PriorityCell,
+    group: Option<&str>,
+) -> AppResult<serde_json::Value> {
+    let _permit = core
+        .scheduler
+        .acquire(
+            crate::scheduler::SchedKind::Http,
+            ctx.site_id,
+            prio.clone(),
+            group.map(|s| s.to_string()),
+        )
+        .await?;
     let mut parsed = url::Url::parse(&ctx.api_url).map_err(|_| IpcError::new(codes::INVALID_PARAM, "站点 API 地址无效"))?;
     {
         let mut qp = parsed.query_pairs_mut();

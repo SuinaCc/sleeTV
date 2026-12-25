@@ -402,23 +402,17 @@ export function yearOf(item: Pick<MediaItem, 'year'>): string {
 }
 
 // ---------------------------------------------------------------------------
-// Category cache + catalog page fetch
+// Category + catalog page fetch (the Rust backend owns the tiered cache)
 // ---------------------------------------------------------------------------
 
-const categoryCache = new Map<number, { at: number; cats: Category[] }>();
-const CATEGORY_TTL = 5 * 60 * 1000;
-
 export async function fetchCategories(siteId: number, fresh = false): Promise<Category[]> {
-  const hit = categoryCache.get(siteId);
-  if (!fresh && hit && Date.now() - hit.at < CATEGORY_TTL) return hit.cats;
-  const raw = await call<Category[]>('catalog_categories', { siteId, fresh });
-  const list = Array.isArray(raw) ? raw.filter((c) => c && c.id) : [];
-  categoryCache.set(siteId, { at: Date.now(), cats: list });
-  return list;
+  const raw = await call<Category[]>('catalog_categories', { siteId, fresh, priority: 1 });
+  return Array.isArray(raw) ? raw.filter((c) => c && c.id) : [];
 }
 
+/** Kept for callers that used to drop the frontend cache; the backend cache owns freshness now. */
 export function invalidateCategoryCache(): void {
-  categoryCache.clear();
+  /* no-op: category caching lives in the Rust tiered cache */
 }
 
 export async function fetchCatalogPage(
@@ -434,6 +428,7 @@ export async function fetchCatalogPage(
     page,
     pageSize,
     fresh,
+    priority: 1,
   });
   return {
     items: Array.isArray(res?.items) ? res.items : [],

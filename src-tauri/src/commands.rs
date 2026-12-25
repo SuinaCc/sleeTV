@@ -1,4 +1,5 @@
 use crate::adapters::{self, SiteCtx};
+use crate::cache;
 use crate::core::{ensure_compliance, os_version_string, webview2_version_string, AppCore};
 use crate::db;
 use crate::error::{codes, normalize_result, AppResult, IpcError, Resp};
@@ -7,6 +8,7 @@ use crate::model::*;
 use crate::jsruntime;
 use crate::net::{self, Zone};
 use crate::proxy;
+use crate::scheduler::{self, PriorityCell, PRIO_BACKGROUND, PRIO_BROWSE, PRIO_IDLE_PREFETCH, PRIO_USER};
 use crate::spider::{self, SiteRuntime};
 use crate::util::*;
 use rusqlite::{params, params_from_iter, OptionalExtension};
@@ -367,6 +369,11 @@ async fn import_source_inner(
     // Release the DB guard BEFORE core.track(): track() locks core.db again on
     // this same thread, and std::sync::Mutex is not reentrant -> deadlock.
     drop(conn);
+    core.invalidate_site_caches();
+    let destroy_core = core.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = spider::destroy_all(&destroy_core).await;
+    });
     core.emit("config:import-progress", json!({ "config_source_id": source_id, "phase": "done", "percent": 100, "request_id": request_id }));
     let event_name = if existing_id.is_some() { "config_refresh" } else { "config_import" };
     core.track(
@@ -550,6 +557,13 @@ pub fn config_source_update(
         let payload = config_changed_payload(&conn);
         let updated = db::get_source(&conn, id).ok_or_else(|| IpcError::new(codes::DB_ERROR, "读取配置仓库失败"))?;
         drop(conn);
+        core.invalidate_site_caches();
+        {
+            let c2 = core.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = spider::destroy_all(&c2).await;
+            });
+        }
         core.emit("config:changed", payload);
         Ok(updated)
     })();
@@ -603,6 +617,13 @@ pub fn config_source_delete(core: CoreState<'_>, id: i64) -> Resp<Value> {
         }
         let payload = config_changed_payload(&conn);
         drop(conn);
+        core.invalidate_site_caches();
+        {
+            let c2 = core.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = spider::destroy_all(&c2).await;
+            });
+        }
         core.track("config_delete", &short_hash(&source.location), "", json!({ "live_count": source.live_count }));
         core.emit("config:changed", payload);
         Ok(json!({ "next_active_id": next_active }))
@@ -660,6 +681,9 @@ pub fn site_update(core: CoreState<'_>, id: i64, enabled: Option<bool>, sort_ord
         }
         db::get_site(&conn, id).ok_or_else(|| IpcError::new(codes::DB_ERROR, "读取站点失败"))
     })();
+    if result.is_ok() {
+        core.invalidate_site_caches();
+    }
     normalize_result(result)
 }
 
@@ -668,7 +692,6 @@ pub async fn site_probe(core: CoreState<'_>, id: i64, request_id: Option<String>
     let core = core.inner().clone();
     let result: AppResult<Value> = async {
         ensure_compliance(&core)?;
-        let _ = request_id;
         {
             let conn = core.db.lock().unwrap();
             let Some((site, _source, _ctx)) = db::site_ctx(&conn, id) else {
@@ -693,16 +716,19 @@ pub async fn site_probe(core: CoreState<'_>, id: i64, request_id: Option<String>
             SiteRuntime::JsSpider => "js_spider",
             SiteRuntime::Unsupported(_) => "unsupported",
         };
+        let rid = request_id.unwrap_or_default();
+        let group = if rid.trim().is_empty() { None } else { Some(rid.trim()) };
+        let prio = scheduler::priority_cell(PRIO_BROWSE);
         let outcome: AppResult<(usize, Option<String>)> = match spider::runtime_of(&ctx) {
             SiteRuntime::Maccms => {
-                let res = net::site_api_get(&core, &ctx, &[("ac", "list"), ("pg", "1"), ("h", "1")], Duration::from_secs(8)).await;
+                let res = net::site_api_get_prio(&core, &ctx, &[("ac", "list"), ("pg", "1"), ("h", "1")], Duration::from_secs(8), &prio, group).await;
                 res.and_then(|data| adapters::parse_maccms_categories(&data).map(|c| (c.len(), None)))
             }
-            SiteRuntime::JavaSpider => match spider::invoke(&core, &ctx, "homeContent", json!([true]), Duration::from_secs(25)).await {
+            SiteRuntime::JavaSpider => match spider::invoke_prio(&core, &ctx, "homeContent", json!([true]), Duration::from_secs(25), &prio, group).await {
                 Ok(raw) => spider::parse_home(&raw).map(|(c, _)| (c.len(), None)),
                 Err(e) => Err(e),
             },
-            SiteRuntime::JsSpider => jsruntime::probe(&core, &ctx).await,
+            SiteRuntime::JsSpider => jsruntime::probe_prio(&core, &ctx, &prio, group).await,
             SiteRuntime::Unsupported(r) => Err(runtime_unsupported_err(&r)),
         };
         let latency_ms = started.elapsed().as_millis() as i64;
@@ -742,15 +768,27 @@ fn runtime_unsupported_err(reason: &str) -> IpcError {
     IpcError::new(codes::SITE_UNAVAILABLE, reason.to_string())
 }
 
-async fn spider_categories(core: &Arc<AppCore>, ctx: &SiteCtx) -> AppResult<Vec<Category>> {
-    let raw = spider::invoke(core, ctx, "homeContent", json!([true]), Duration::from_secs(40)).await?;
+async fn spider_categories(
+    core: &Arc<AppCore>,
+    ctx: &SiteCtx,
+    prio: &PriorityCell,
+    group: Option<&str>,
+) -> AppResult<Vec<Category>> {
+    let raw = spider::invoke_prio(core, ctx, "homeContent", json!([true]), Duration::from_secs(40), prio, group).await?;
     let (cats, _filters) = spider::parse_home(&raw)?;
     Ok(cats)
 }
 
 /// Fetch a detail for an arbitrary site context (used by the direct path and by
 /// the "推荐片单/标题换源" fallback for `msearch:` cards).
-pub(crate) async fn fetch_detail_for_ctx(core: &Arc<AppCore>, ctx: &SiteCtx, key: &str, title: &str) -> AppResult<Detail> {
+pub(crate) async fn fetch_detail_for_ctx(
+    core: &Arc<AppCore>,
+    ctx: &SiteCtx,
+    key: &str,
+    title: &str,
+    prio: &PriorityCell,
+    group: Option<&str>,
+) -> AppResult<Detail> {
     let fallback = MediaItem {
         key: key.to_string(),
         site_id: ctx.site_id,
@@ -763,28 +801,40 @@ pub(crate) async fn fetch_detail_for_ctx(core: &Arc<AppCore>, ctx: &SiteCtx, key
     };
     match spider::runtime_of(ctx) {
         SiteRuntime::Maccms => {
-            let data = net::site_api_get(core, ctx, &[("ac", "detail"), ("ids", key)], Duration::from_secs(8)).await?;
+            let data = net::site_api_get_prio(core, ctx, &[("ac", "detail"), ("ids", key)], Duration::from_secs(8), prio, group).await?;
             adapters::parse_maccms_detail(&data, ctx, &fallback)
         }
         SiteRuntime::JavaSpider => {
-            let raw = spider::invoke(core, ctx, "detailContent", json!([[key]]), Duration::from_secs(35)).await?;
+            let raw = spider::invoke_prio(core, ctx, "detailContent", json!([[key]]), Duration::from_secs(35), prio, group).await?;
             spider::parse_detail(&raw, ctx, &fallback)
         }
-        SiteRuntime::JsSpider => jsruntime::detail(core, ctx, key, &fallback.title).await,
+        SiteRuntime::JsSpider => jsruntime::detail_prio(core, ctx, key, &fallback.title, prio, group).await,
         SiteRuntime::Unsupported(r) => Err(runtime_unsupported_err(&r)),
     }
 }
 
 /// Title-based fallback: search other sites for `title` and return the first
-/// detail that has playable lines. Mirrors TVBox's behaviour for douban-style
+/// detail that has lines. Mirrors TVBox's behaviour for douban-style
 /// recommendation cards (`vod_id` starting with `msearch:` or empty detail).
-async fn detail_fallback_by_title(core: &Arc<AppCore>, current_site: i64, title: &str, rid: &str) -> AppResult<Detail> {
+///
+/// The old playability probe (resolving `playerContent` for each candidate with
+/// a 12s budget) was removed: it could double the click latency and cached play
+/// URLs are now short-lived in the backend, so a detail with lines is returned
+/// immediately and playback resolution happens on demand.
+pub(crate) async fn detail_fallback_by_title(
+    core: &Arc<AppCore>,
+    current_site: i64,
+    title: &str,
+    rid: &str,
+    prio: &PriorityCell,
+    group: Option<&str>,
+) -> AppResult<Detail> {
     let title = title.trim();
-    if title.chars().count() < 1 {
+    if title.is_empty() {
         return Err(IpcError::new(codes::PARSE_ERROR, "片单卡片缺少片名，无法到其他站点匹配"));
     }
     let rid2 = format!("{}_fb", rid);
-    let sr = search_inner(core, None, title.to_string(), 1, 8, rid2).await?;
+    let sr = search_inner(core, None, title.to_string(), 1, 8, rid2.clone(), prio.clone()).await?;
     let mut candidates: Vec<(i64, String)> = Vec::new();
     for it in sr.items.iter() {
         if it.site_id == current_site || it.is_folder || it.key.trim().is_empty() {
@@ -797,17 +847,8 @@ async fn detail_fallback_by_title(core: &Arc<AppCore>, current_site: i64, title:
             break;
         }
     }
-    // A candidate whose `detailContent` returns lines may still be unplayable (its
-    // `playerContent` can hand back another site's local proxy URL, require a login, or
-    // time out). Probe the first playable line of each candidate (short timeout) and use
-    // the first one that really resolves; keep the first candidate with lines as the last
-    // resort so the user still sees episode lists when every probe fails.
-    let mut last_resort: Option<Detail> = None;
-    let fallback_started = Instant::now();
-    const FALLBACK_BUDGET: Duration = Duration::from_secs(25);
     for (site_id, key) in candidates {
-        let remaining = FALLBACK_BUDGET.checked_sub(fallback_started.elapsed()).unwrap_or_default();
-        if remaining.is_zero() {
+        if is_cancelled(core, rid) || is_cancelled(core, &rid2) {
             break;
         }
         let target_ctx = {
@@ -818,7 +859,7 @@ async fn detail_fallback_by_title(core: &Arc<AppCore>, current_site: i64, title:
             }
         };
         let Some(tctx) = target_ctx else { continue };
-        let Ok(Ok(mut d)) = tokio::time::timeout(remaining, fetch_detail_for_ctx(core, &tctx, &key, title)).await else { continue };
+        let Ok(mut d) = fetch_detail_for_ctx(core, &tctx, &key, title, prio, group).await else { continue };
         if d.lines.is_empty() {
             continue;
         }
@@ -831,75 +872,12 @@ async fn detail_fallback_by_title(core: &Arc<AppCore>, current_site: i64, title:
         d.item.source_id = tctx.source_id;
         d.item.source_name = tctx.source_name.clone();
         d.item.key = key.clone();
-        let playable = fallback_probe_playable(core, &tctx, &d).await;
-        if playable {
-            return Ok(d);
-        }
-        if last_resort.is_none() {
-            last_resort = Some(d);
-        }
-    }
-    if let Some(d) = last_resort {
         return Ok(d);
     }
     Err(IpcError::new(
         codes::PLAY_URL_UNKNOWN,
         format!("推荐片单未找到可播放的《{}》（其他站点无同名可播放资源）", truncate(title, 30)),
     ))
-}
-
-/// Quick playability probe for a fallback detail: resolves the first line's first episode
-/// through the spider runtime with a short total budget. A returned HTTP(S) URL counts as
-/// playable — including loopback URLs served by a JavaSpider plugin's own embedded proxy
-/// (e.g. 玩偶哥哥's 夸父/嘟嘟 Nano proxy on 127.0.0.1:6678); only unresolved TVBox
-/// placeholders (port -1) are rejected.
-fn probe_url_playable(u: &str) -> bool {
-    let t = u.trim();
-    let l = t.to_ascii_lowercase();
-    if !(l.starts_with("http://") || l.starts_with("https://")) {
-        return false;
-    }
-    if l.starts_with("http://127.0.0.1:-1/") || l.starts_with("http://localhost:-1/") || l.starts_with("http://0.0.0.0:-1/") {
-        return false;
-    }
-    true
-}
-
-async fn fallback_probe_playable(core: &Arc<AppCore>, ctx: &SiteCtx, detail: &Detail) -> bool {
-    let started = Instant::now();
-    let budget = Duration::from_secs(12);
-    for line in detail.lines.iter().take(3) {
-        let Some(ep) = line.episodes.first() else { continue };
-        let id = ep.url.trim();
-        if id.is_empty() {
-            continue;
-        }
-        let remaining = budget.checked_sub(started.elapsed()).unwrap_or_default();
-        if remaining.is_zero() {
-            break;
-        }
-        let fut = async {
-            match spider::runtime_of(ctx) {
-                SiteRuntime::Maccms => {
-                    let u = if id.starts_with("http://") || id.starts_with("https://") {
-                        id.to_string()
-                    } else {
-                        resolve_url(&ctx.api_url, id)
-                    };
-                    Ok(u)
-                }
-                SiteRuntime::JavaSpider => spider::resolve_player(core, ctx, &line.name, id).await.map(|o| o.url),
-                SiteRuntime::JsSpider => jsruntime::player(core, ctx, &line.name, id).await.map(|o| o.url),
-                SiteRuntime::Unsupported(_) => Err(IpcError::new(codes::SITE_UNAVAILABLE, "unsupported")),
-            }
-        };
-        if let Ok(Ok(u)) = tokio::time::timeout(remaining, fut).await {
-            if probe_url_playable(&u) {
-                return true;
-            }
-        }
-    }
-    false
 }
 
 fn msearch_title(key: &str) -> String {
@@ -918,50 +896,233 @@ fn msearch_title(key: &str) -> String {
 // Catalog (Maccms JSON / Spider runtimes)
 // ---------------------------------------------------------------------------
 
+fn clamp_priority(p: Option<u8>, default: u8) -> u8 {
+    p.unwrap_or(default).min(PRIO_IDLE_PREFETCH)
+}
+
+async fn fetch_categories_for_ctx(
+    core: &Arc<AppCore>,
+    ctx: &SiteCtx,
+    prio: &PriorityCell,
+    group: Option<&str>,
+) -> AppResult<Vec<Category>> {
+    match spider::runtime_of(ctx) {
+        SiteRuntime::Maccms => {
+            let data = net::site_api_get_prio(core, ctx, &[("ac", "list")], Duration::from_secs(8), prio, group).await?;
+            adapters::parse_maccms_categories(&data)
+        }
+        SiteRuntime::JavaSpider => spider_categories(core, ctx, prio, group).await,
+        SiteRuntime::JsSpider => jsruntime::categories_prio(core, ctx, prio, group).await,
+        SiteRuntime::Unsupported(r) => Err(runtime_unsupported_err(&r)),
+    }
+}
+
+fn spawn_categories_refresh(core: &Arc<AppCore>, site_id: i64, key: String) {
+    if !core.cache.begin_refresh(&key) {
+        return;
+    }
+    let core = core.clone();
+    tauri::async_runtime::spawn(async move {
+        let outcome: AppResult<()> = async {
+            let lock = core.cache.flight_lock(&key);
+            let res = async {
+                if let Some(hit) = core.cache.get(&key, &cache::CATEGORIES) {
+                    if hit.fresh {
+                        return Ok(());
+                    }
+                }
+                let ctx = load_ctx(&core, site_id)?;
+                let cell = core.cache.priority_cell(&key, PRIO_BACKGROUND);
+                let cats = fetch_categories_for_ctx(&core, &ctx, &cell, None).await?;
+                core.cache.put(&key, &cache::CATEGORIES, serde_json::to_value(&cats).unwrap_or(Value::Null));
+                Ok(())
+            }
+            .await;
+            core.cache.release_flight(&key, &lock);
+            res
+        }
+        .await;
+        let _ = outcome;
+        core.cache.end_refresh(&key);
+    });
+}
+
 #[tauri::command]
 pub async fn catalog_categories(
     core: CoreState<'_>,
     site_id: i64,
     request_id: Option<String>,
     fresh: Option<bool>,
+    priority: Option<u8>,
 ) -> Result<Resp<Vec<Category>>, IpcError> {
     let core = core.inner().clone();
     let result: AppResult<Vec<Category>> = async {
         ensure_compliance(&core)?;
         let rid = request_id.unwrap_or_default();
+        let group = if rid.trim().is_empty() { None } else { Some(rid.trim()) };
         if is_cancelled(&core, &rid) {
             return Err(IpcError::new(codes::CANCELLED, "已取消"));
         }
-        if !fresh.unwrap_or(false) {
-            let caches = core.caches.lock().unwrap();
-            if let Some((t, cats)) = caches.categories.get(&site_id) {
-                if t.elapsed() < Duration::from_secs(600) {
-                    return Ok(cats.clone());
+        let key = cache::categories_key(site_id);
+        let force = fresh.unwrap_or(false);
+        if !force {
+            if let Some(hit) = core.cache.get(&key, &cache::CATEGORIES) {
+                if let Ok(cats) = serde_json::from_value::<Vec<Category>>(hit.value) {
+                    if hit.fresh {
+                        return Ok(cats);
+                    }
+                    spawn_categories_refresh(&core, site_id, key.clone());
+                    return Ok(cats);
                 }
             }
         }
         let ctx = load_ctx(&core, site_id)?;
-        let cats = match spider::runtime_of(&ctx) {
-            SiteRuntime::Maccms => {
-                let data = net::site_api_get(&core, &ctx, &[("ac", "list")], Duration::from_secs(8)).await?;
-                adapters::parse_maccms_categories(&data)?
+        let prio_req = clamp_priority(priority, PRIO_BROWSE);
+        let cell = core.cache.priority_cell(&key, prio_req);
+        let lock = core.cache.flight_lock(&key);
+        let outcome: AppResult<Vec<Category>> = {
+            let _flight = lock.lock().await;
+            let cached = if force { None } else { core.cache.get(&key, &cache::CATEGORIES) };
+            if let Some(cats) = cached.and_then(|hit| if hit.fresh { serde_json::from_value::<Vec<Category>>(hit.value).ok() } else { None }) {
+                Ok(cats)
+            } else {
+                let fetched = fetch_categories_for_ctx(&core, &ctx, &cell, group).await;
+                match fetched {
+                    Ok(cats) => {
+                        if is_cancelled(&core, &rid) {
+                            Err(IpcError::new(codes::CANCELLED, "已取消"))
+                        } else {
+                            core.cache.put(&key, &cache::CATEGORIES, serde_json::to_value(&cats).unwrap_or(Value::Null));
+                            Ok(cats)
+                        }
+                    }
+                    Err(e) => Err(e),
+                }
             }
-            SiteRuntime::JavaSpider => spider_categories(&core, &ctx).await?,
-            SiteRuntime::JsSpider => jsruntime::categories(&core, &ctx).await?,
-            SiteRuntime::Unsupported(r) => return Err(runtime_unsupported_err(&r)),
         };
-        if is_cancelled(&core, &rid) {
-            return Err(IpcError::new(codes::CANCELLED, "已取消"));
-        }
-        {
-            let mut caches = core.caches.lock().unwrap();
-            caches.categories.insert(site_id, (Instant::now(), cats.clone()));
-        }
+        core.cache.release_flight(&key, &lock);
+        let cats = outcome?;
         core.track("catalog_view", "", &short_hash(&ctx.site_key), json!({ "kind": "categories", "count": cats.len() }));
         Ok(cats)
     }
     .await;
     Ok(normalize_result(result))
+}
+
+fn page_from_cached(cp: &crate::core::CachedCatalogPage, page: u32, page_size: u32) -> Page<MediaItem> {
+    let mut items = cp.items.clone();
+    if items.len() > page_size as usize {
+        items.truncate(page_size as usize);
+    }
+    Page { items, page, page_size, total: cp.total, page_count: cp.page_count, has_more: cp.has_more }
+}
+
+async fn fetch_catalog_page(
+    core: &Arc<AppCore>,
+    ctx: &SiteCtx,
+    cid: Option<&str>,
+    page: u32,
+    page_size: u32,
+    prio: &PriorityCell,
+    group: Option<&str>,
+) -> AppResult<crate::core::CachedCatalogPage> {
+    let page_s = page.to_string();
+    match spider::runtime_of(ctx) {
+        SiteRuntime::Maccms => {
+            // Maccms honours the page size parameter. Always pull a full 60-item page
+            // so a small shelf request (e.g. home page 14) warms the cache for the
+            // collection grid without a second network round-trip.
+            let fetch_size = page_size.max(60);
+            let size_s = fetch_size.to_string();
+            let mut qp: Vec<(&str, &str)> = vec![("ac", "list"), ("pg", page_s.as_str()), ("h", size_s.as_str())];
+            if let Some(c) = cid {
+                qp.push(("t", c));
+            }
+            let data = net::site_api_get_prio(core, ctx, &qp, Duration::from_secs(8), prio, group).await?;
+            let (items, meta) = adapters::parse_maccms_list(&data, ctx)?;
+            let page_count = if meta.page_count > 0 {
+                meta.page_count
+            } else if meta.total > 0 {
+                ((meta.total + fetch_size as u64 - 1) / fetch_size as u64).min(u32::MAX as u64) as u32
+            } else if items.len() as u32 >= fetch_size {
+                page + 1
+            } else {
+                page
+            };
+            let has_more = if meta.page_count > 0 { page < meta.page_count } else { items.len() as u32 >= fetch_size };
+            Ok(crate::core::CachedCatalogPage { items, total: meta.total.max(0) as u64, page_count, has_more })
+        }
+        SiteRuntime::JavaSpider => {
+            // Without an explicit category, fall back to the first category from homeContent.
+            let tid = match cid {
+                Some(c) if !c.is_empty() => c.to_string(),
+                _ => spider_categories(core, ctx, prio, group)
+                    .await?
+                    .into_iter()
+                    .find(|c| !c.id.is_empty())
+                    .map(|c| c.id)
+                    .unwrap_or_default(),
+            };
+            let raw = spider::invoke_prio(
+                core,
+                ctx,
+                "categoryContent",
+                json!([tid, page.to_string(), true, {}]),
+                Duration::from_secs(35),
+                prio,
+                group,
+            )
+            .await?;
+            let l = spider::parse_list(&raw, ctx)?;
+            let n = l.items.len() as u32;
+            let pc = l.page_count.unwrap_or(if n >= page_size { page + 1 } else { page });
+            let has_more = l.page_count.map(|p| page < p).unwrap_or(n >= page_size);
+            Ok(crate::core::CachedCatalogPage { items: l.items, total: l.total, page_count: pc, has_more })
+        }
+        SiteRuntime::JsSpider => {
+            let (items, page_count, total, has_more) =
+                jsruntime::list_prio(core, ctx, cid.unwrap_or(""), page, page_size, prio, group).await?;
+            Ok(crate::core::CachedCatalogPage { items, total, page_count, has_more })
+        }
+        SiteRuntime::Unsupported(r) => Err(runtime_unsupported_err(&r)),
+    }
+}
+
+fn spawn_catalog_refresh(
+    core: &Arc<AppCore>,
+    site_id: i64,
+    cid: Option<String>,
+    page: u32,
+    page_size: u32,
+    key: String,
+) {
+    if !core.cache.begin_refresh(&key) {
+        return;
+    }
+    let core = core.clone();
+    tauri::async_runtime::spawn(async move {
+        let outcome: AppResult<()> = async {
+            let lock = core.cache.flight_lock(&key);
+            let res = async {
+                if let Some(hit) = core.cache.get(&key, &cache::CATALOG) {
+                    if hit.fresh {
+                        return Ok(());
+                    }
+                }
+                let ctx = load_ctx(&core, site_id)?;
+                let cell = core.cache.priority_cell(&key, PRIO_BACKGROUND);
+                let cp = fetch_catalog_page(&core, &ctx, cid.as_deref(), page, page_size, &cell, None).await?;
+                core.cache.put(&key, &cache::CATALOG, serde_json::to_value(&cp).unwrap_or(Value::Null));
+                Ok(())
+            }
+            .await;
+            core.cache.release_flight(&key, &lock);
+            res
+        }
+        .await;
+        let _ = outcome;
+        core.cache.end_refresh(&key);
+    });
 }
 
 #[tauri::command]
@@ -973,11 +1134,13 @@ pub async fn catalog_list(
     page_size: Option<u32>,
     request_id: Option<String>,
     fresh: Option<bool>,
+    priority: Option<u8>,
 ) -> Result<Resp<Page<MediaItem>>, IpcError> {
     let core = core.inner().clone();
     let result: AppResult<Page<MediaItem>> = async {
         ensure_compliance(&core)?;
         let rid = request_id.unwrap_or_default();
+        let group = if rid.trim().is_empty() { None } else { Some(rid.trim()) };
         if is_cancelled(&core, &rid) {
             return Err(IpcError::new(codes::CANCELLED, "已取消"));
         }
@@ -985,144 +1148,221 @@ pub async fn catalog_list(
         let page_size = page_size.unwrap_or(20).clamp(1, 60);
         let ctx = load_ctx(&core, site_id)?;
         let cid_owned = category_id.as_deref().map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && s != "0" && s != "all");
-        let cache_key = (site_id, cid_owned.clone().unwrap_or_default(), page);
+        let key = cache::catalog_key(site_id, cid_owned.as_deref().unwrap_or(""), page);
         let force = fresh.unwrap_or(false);
         if !force {
-            let caches = core.caches.lock().unwrap();
-            if let Some((t, cp)) = caches.catalog_pages.get(&cache_key) {
-                if t.elapsed() < Duration::from_secs(300) {
-                    let mut items = cp.items.clone();
-                    if items.len() > page_size as usize {
-                        items.truncate(page_size as usize);
+            if let Some(hit) = core.cache.get(&key, &cache::CATALOG) {
+                if let Ok(cp) = serde_json::from_value::<crate::core::CachedCatalogPage>(hit.value) {
+                    if hit.fresh {
+                        return Ok(page_from_cached(&cp, page, page_size));
                     }
-                    return Ok(Page { items, page, page_size, total: cp.total, page_count: cp.page_count, has_more: cp.has_more });
+                    spawn_catalog_refresh(&core, site_id, cid_owned.clone(), page, page_size, key.clone());
+                    return Ok(page_from_cached(&cp, page, page_size));
                 }
             }
         }
-        let page_s = page.to_string();
-        // Maccms honours the page size parameter. Always pull a full 60-item page
-        // so a small shelf request (e.g. home page 14) warms the cache for the
-        // collection grid without a second network round-trip.
-        let fetch_size = page_size.max(60);
-        let size_s = fetch_size.to_string();
-        let (mut items, page_count, total, has_more): (Vec<MediaItem>, u32, u64, bool) = match spider::runtime_of(&ctx) {
-            SiteRuntime::Maccms => {
-                let mut qp: Vec<(&str, &str)> = vec![("ac", "list"), ("pg", page_s.as_str()), ("h", size_s.as_str())];
-                if let Some(cid) = cid_owned.as_deref() {
-                    qp.push(("t", cid));
+        let prio_req = clamp_priority(priority, PRIO_BROWSE);
+        let cell = core.cache.priority_cell(&key, prio_req);
+        let lock = core.cache.flight_lock(&key);
+        let outcome: AppResult<crate::core::CachedCatalogPage> = {
+            let _flight = lock.lock().await;
+            let cached = if force { None } else { core.cache.get(&key, &cache::CATALOG) };
+            if let Some(cp) = cached.and_then(|hit| if hit.fresh { serde_json::from_value::<crate::core::CachedCatalogPage>(hit.value).ok() } else { None }) {
+                Ok(cp)
+            } else {
+                let fetched = fetch_catalog_page(&core, &ctx, cid_owned.as_deref(), page, page_size, &cell, group).await;
+                match fetched {
+                    Ok(cp) => {
+                        if is_cancelled(&core, &rid) {
+                            Err(IpcError::new(codes::CANCELLED, "已取消"))
+                        } else {
+                            core.cache.put(&key, &cache::CATALOG, serde_json::to_value(&cp).unwrap_or(Value::Null));
+                            Ok(cp)
+                        }
+                    }
+                    Err(e) => Err(e),
                 }
-                let data = net::site_api_get(&core, &ctx, &qp, Duration::from_secs(8)).await?;
-                let (items, meta) = adapters::parse_maccms_list(&data, &ctx)?;
-                let page_count = if meta.page_count > 0 {
-                    meta.page_count
-                } else if meta.total > 0 {
-                    ((meta.total + fetch_size as u64 - 1) / fetch_size as u64).min(u32::MAX as u64) as u32
-                } else if items.len() as u32 >= fetch_size {
-                    page + 1
-                } else {
-                    page
-                };
-                let has_more = if meta.page_count > 0 { page < meta.page_count } else { items.len() as u32 >= fetch_size };
-                (items, page_count, meta.total.max(0) as u64, has_more)
             }
-            SiteRuntime::JavaSpider => {
-                // Without an explicit category, fall back to the first category from homeContent.
-                let tid = match cid_owned.clone() {
-                    Some(c) => c,
-                    None => spider_categories(&core, &ctx).await?.into_iter().find(|c| !c.id.is_empty()).map(|c| c.id).unwrap_or_default(),
-                };
-                let raw = spider::invoke(
-                    &core,
-                    &ctx,
-                    "categoryContent",
-                    json!([tid, page.to_string(), true, {}]),
-                    Duration::from_secs(35),
-                )
-                .await?;
-                let l = spider::parse_list(&raw, &ctx)?;
-                let n = l.items.len() as u32;
-                let pc = l.page_count.unwrap_or(if n >= page_size { page + 1 } else { page });
-                let has_more = l.page_count.map(|p| page < p).unwrap_or(n >= page_size);
-                (l.items, pc, l.total, has_more)
-            }
-            SiteRuntime::JsSpider => jsruntime::list(&core, &ctx, cid_owned.as_deref().unwrap_or(""), page, page_size).await?,
-            SiteRuntime::Unsupported(r) => return Err(runtime_unsupported_err(&r)),
         };
-        if is_cancelled(&core, &rid) {
-            return Err(IpcError::new(codes::CANCELLED, "已取消"));
-        }
-        {
-            let mut caches = core.caches.lock().unwrap();
-            let now = Instant::now();
-            caches.catalog_pages.retain(|_, (t, _)| now.duration_since(*t) < Duration::from_secs(600));
-            caches.catalog_pages.insert(
-                cache_key,
-                (
-                    now,
-                    crate::core::CachedCatalogPage { items: items.clone(), total, page_count, has_more },
-                ),
-            );
-            if caches.catalog_pages.len() > 384 {
-                let mut keys: Vec<((i64, String, u32), Instant)> =
-                    caches.catalog_pages.iter().map(|(k, (t, _))| (k.clone(), *t)).collect();
-                keys.sort_by_key(|(_, t)| *t);
-                for (k, _) in keys.into_iter().take(96) {
-                    caches.catalog_pages.remove(&k);
-                }
-            }
-        }
-        if items.len() > page_size as usize {
-            items.truncate(page_size as usize);
-        }
+        core.cache.release_flight(&key, &lock);
+        let cp = outcome?;
+        let page_out = page_from_cached(&cp, page, page_size);
         core.track(
             "catalog_view",
             "",
             &short_hash(&ctx.site_key),
-            json!({ "kind": "list", "page": page, "count": items.len(), "category": category_id.unwrap_or_default().chars().take(16).collect::<String>() }),
+            json!({ "kind": "list", "page": page, "count": page_out.items.len(), "category": category_id.unwrap_or_default().chars().take(16).collect::<String>() }),
         );
-        Ok(Page { items, page, page_size, total, page_count, has_more })
+        Ok(page_out)
     }
     .await;
     Ok(normalize_result(result))
 }
 
-const DETAIL_MEM_TTL: Duration = Duration::from_secs(1800);
-const DETAIL_DISK_TTL_SECS: i64 = 12 * 3600;
-
-fn detail_cache_path(core: &AppCore, site_id: i64, key: &str) -> std::path::PathBuf {
-    core.dir
-        .join("detail-cache")
-        .join(format!("{}.json", spider::md5_hex(format!("{}:{}", site_id, key).as_bytes())))
+pub(crate) fn detail_basic_policy(key: &str) -> cache::Policy {
+    if key.starts_with("msearch:") {
+        cache::without_persist(cache::DETAIL_BASIC)
+    } else {
+        cache::DETAIL_BASIC
+    }
 }
 
-fn read_disk_detail(core: &AppCore, site_id: i64, key: &str) -> Option<Detail> {
-    let text = std::fs::read_to_string(detail_cache_path(core, site_id, key)).ok()?;
-    let v: Value = serde_json::from_str(&text).ok()?;
-    let saved_at = v.get("t").and_then(|x| x.as_i64())?;
-    let now = now_ts();
-    if now < saved_at || now - saved_at > DETAIL_DISK_TTL_SECS {
-        return None;
+pub(crate) fn detail_lines_policy(key: &str) -> cache::Policy {
+    if key.starts_with("msearch:") {
+        cache::without_persist(cache::DETAIL_LINES)
+    } else {
+        cache::DETAIL_LINES
     }
-    serde_json::from_value::<Detail>(v.get("detail")?.clone()).ok()
 }
 
-fn write_disk_detail(core: &AppCore, site_id: i64, key: &str, detail: &Detail) {
-    let path = detail_cache_path(core, site_id, key);
-    let Ok(dir) = path.parent().map(|p| p.to_path_buf()).ok_or(()) else { return };
-    let _ = std::fs::create_dir_all(&dir);
-    let Ok(body) = serde_json::to_vec(&json!({ "t": now_ts(), "detail": detail })) else { return };
-    let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, &body).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
+/// Persist detail metadata always; persist the full line list only when it is
+/// authoritative (`lines_ok`), so an empty primary response never masks a
+/// background title-fallback result.
+pub(crate) fn store_detail(core: &Arc<AppCore>, site_id: i64, key: &str, detail: &Detail, lines_ok: bool) {
+    let mut basic = detail.clone();
+    basic.lines = Vec::new();
+    core.cache.put(
+        &cache::detail_basic_key(site_id, key),
+        &detail_basic_policy(key),
+        serde_json::to_value(&basic).unwrap_or(Value::Null),
+    );
+    if lines_ok {
+        core.cache.put(
+            &cache::detail_lines_key(site_id, key),
+            &detail_lines_policy(key),
+            serde_json::to_value(detail).unwrap_or(Value::Null),
+        );
     }
+}
+
+/// Fetch the primary detail and return whether its line list is authoritative.
+/// Non-Maccms sites whose `detailContent` returns metadata without lines get
+/// `lines_ok = false`: the caller shows the metadata immediately and a P2
+/// background task performs the title-based fallback.
+pub(crate) async fn compute_detail_primary(
+    core: &Arc<AppCore>,
+    site_id: i64,
+    key: &str,
+    rid: &str,
+    prio: &PriorityCell,
+    group: Option<&str>,
+) -> AppResult<(Detail, bool)> {
+    let ctx = load_ctx(core, site_id)?;
+    let runtime = spider::runtime_of(&ctx);
+    if key.starts_with("msearch:") && runtime != SiteRuntime::Maccms {
+        // Douban-style recommendation card: title-only, resolve through other sites' search.
+        let title = msearch_title(key);
+        let detail = detail_fallback_by_title(core, ctx.site_id, &title, rid, prio, group).await?;
+        return Ok((detail, true));
+    }
+    let detail = fetch_detail_for_ctx(core, &ctx, key, "", prio, group).await?;
+    let lines_ok = !detail.lines.is_empty() || runtime == SiteRuntime::Maccms;
+    Ok((detail, lines_ok))
+}
+
+fn emit_detail_refreshed(core: &Arc<AppCore>, site_id: i64, key: &str, detail: &Detail) {
+    core.emit(
+        "vod_detail:refreshed",
+        json!({ "site_id": site_id, "item_key": key, "detail": detail }),
+    );
+}
+
+/// Background SWR refresh for a detail whose cached lines are stale. Deduped via
+/// `begin_refresh`, coalesced through the per-key flight lock, and scheduled as
+/// P2 so it yields to visible foreground work.
+pub(crate) fn spawn_detail_refresh(core: &Arc<AppCore>, site_id: i64, key: String) {
+    let lines_key = cache::detail_lines_key(site_id, &key);
+    if !core.cache.begin_refresh(&lines_key) {
+        return;
+    }
+    let core = core.clone();
+    tauri::async_runtime::spawn(async move {
+        let outcome: AppResult<Detail> = async {
+            let lock = core.cache.flight_lock(&lines_key);
+            let res = async {
+                if let Some(hit) = core.cache.get(&lines_key, &detail_lines_policy(&key)) {
+                    if hit.fresh {
+                        if let Ok(d) = serde_json::from_value::<Detail>(hit.value) {
+                            return Ok(d);
+                        }
+                    }
+                }
+                let cell = core.cache.priority_cell(&lines_key, PRIO_BACKGROUND);
+                let (d, lines_ok) = compute_detail_primary(&core, site_id, &key, "", &cell, None).await?;
+                if lines_ok {
+                    store_detail(&core, site_id, &key, &d, true);
+                }
+                Ok(d)
+            }
+            .await;
+            core.cache.release_flight(&lines_key, &lock);
+            res
+        }
+        .await;
+        core.cache.end_refresh(&lines_key);
+        if let Ok(detail) = outcome {
+            emit_detail_refreshed(&core, site_id, &key, &detail);
+        }
+    });
+}
+
+/// Background title-based fallback after a non-Maccms primary detail returned
+/// no lines. Runs at P2 (cancelled by any foreground request) and emits
+/// `vod_detail:refreshed` when a fallback detail with lines is found.
+pub(crate) fn spawn_empty_lines_fallback(core: &Arc<AppCore>, site_id: i64, key: String, title: String) {
+    let title = title.trim().to_string();
+    if title.is_empty() || title == "未命名" {
+        return;
+    }
+    let lines_key = cache::detail_lines_key(site_id, &key);
+    if !core.cache.begin_refresh(&lines_key) {
+        return;
+    }
+    let core = core.clone();
+    tauri::async_runtime::spawn(async move {
+        let outcome: AppResult<Detail> = async {
+            let lock = core.cache.flight_lock(&lines_key);
+            let res = async {
+                if let Some(hit) = core.cache.get(&lines_key, &detail_lines_policy(&key)) {
+                    if hit.fresh {
+                        if let Ok(d) = serde_json::from_value::<Detail>(hit.value) {
+                            if !d.lines.is_empty() {
+                                return Ok(d);
+                            }
+                        }
+                    }
+                }
+                let cell = core.cache.priority_cell(&lines_key, PRIO_BACKGROUND);
+                let d = detail_fallback_by_title(&core, site_id, &title, "", &cell, None).await?;
+                store_detail(&core, site_id, &key, &d, true);
+                Ok(d)
+            }
+            .await;
+            core.cache.release_flight(&lines_key, &lock);
+            res
+        }
+        .await;
+        core.cache.end_refresh(&lines_key);
+        if let Ok(detail) = outcome {
+            emit_detail_refreshed(&core, site_id, &key, &detail);
+        }
+    });
 }
 
 #[tauri::command]
-pub async fn vod_detail(core: CoreState<'_>, site_id: i64, item_key: String, request_id: Option<String>) -> Result<Resp<Detail>, IpcError> {
+pub async fn vod_detail(
+    core: CoreState<'_>,
+    site_id: i64,
+    item_key: String,
+    request_id: Option<String>,
+    priority: Option<u8>,
+    fresh: Option<bool>,
+) -> Result<Resp<Detail>, IpcError> {
     let core = core.inner().clone();
     let result: AppResult<Detail> = async {
         ensure_compliance(&core)?;
         let rid = request_id.unwrap_or_default();
+        let rid_trim = rid.trim().to_string();
         if is_cancelled(&core, &rid) {
             return Err(IpcError::new(codes::CANCELLED, "已取消"));
         }
@@ -1130,123 +1370,155 @@ pub async fn vod_detail(core: CoreState<'_>, site_id: i64, item_key: String, req
         if key.is_empty() {
             return Err(IpcError::new(codes::INVALID_PARAM, "缺少影片标识"));
         }
-        let detail_key = (site_id, key.clone());
-        let allow_disk = !key.starts_with("msearch:");
+        let force = fresh.unwrap_or(false);
+        let prio_req = clamp_priority(priority, PRIO_USER);
+        let lines_key = cache::detail_lines_key(site_id, &key);
+        let lines_policy = detail_lines_policy(&key);
 
-        // Fast path: warm in-memory detail (from a previous view or card prefetch).
-        {
-            let caches = core.caches.lock().unwrap();
-            if let Some((t, d)) = caches.details.get(&detail_key) {
-                if t.elapsed() < DETAIL_MEM_TTL {
-                    return Ok(d.clone());
+        // Cache-first (SWR): fresh hits return immediately; stale hits are served
+        // immediately while a deduped P2 refresh updates them in the background.
+        if !force {
+            if let Some(hit) = core.cache.get(&lines_key, &lines_policy) {
+                if let Ok(detail) = serde_json::from_value::<Detail>(hit.value) {
+                    if !hit.fresh {
+                        spawn_detail_refresh(&core, site_id, key.clone());
+                    }
+                    return Ok(detail);
                 }
             }
         }
-        // Warm disk cache from an earlier app session (avoids a slow spider detailContent re-fetch).
-        if allow_disk {
-            if let Some(d) = read_disk_detail(&core, site_id, &key) {
-                let mut caches = core.caches.lock().unwrap();
-                caches.details.insert(detail_key.clone(), (Instant::now(), d.clone()));
-                return Ok(d);
-            }
-        }
 
-        // Single-flight per (site, key): a card-focus prefetch and the click's request
-        // coalesce into one plugin invocation rather than running back-to-back inside
-        // GuardHost's per-spider lock.
-        let flight_lock = {
-            let mut caches = core.caches.lock().unwrap();
-            if let Some((t, d)) = caches.details.get(&detail_key) {
-                if t.elapsed() < DETAIL_MEM_TTL {
-                    return Ok(d.clone());
+        let cell = core.cache.priority_cell(&lines_key, prio_req);
+        let group = if rid_trim.is_empty() { None } else { Some(rid_trim.as_str()) };
+        let lock = core.cache.flight_lock(&lines_key);
+        let outcome: AppResult<(Detail, bool)> = {
+            let _flight = lock.lock().await;
+            let mut done: Option<Detail> = None;
+            if !force {
+                if let Some(hit) = core.cache.get(&lines_key, &lines_policy) {
+                    if hit.fresh {
+                        if let Ok(d) = serde_json::from_value::<Detail>(hit.value) {
+                            done = Some(d);
+                        }
+                    }
                 }
             }
-            caches
-                .detail_locks
-                .entry(detail_key.clone())
-                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-                .clone()
-        };
-
-        let outcome: AppResult<Detail> = {
-            let _flight = flight_lock.lock().await;
-            // Another request (e.g. the prefetch we raced with) may have just filled the cache.
-            let cached = {
-                let caches = core.caches.lock().unwrap();
-                caches
-                    .details
-                    .get(&detail_key)
-                    .filter(|(t, _)| t.elapsed() < DETAIL_MEM_TTL)
-                    .map(|(_, d)| d.clone())
-            };
-            if let Some(d) = cached {
-                Ok(d)
-            } else if allow_disk {
-                if let Some(d) = read_disk_detail(&core, site_id, &key) {
-                    let mut caches = core.caches.lock().unwrap();
-                    caches.details.insert(detail_key.clone(), (Instant::now(), d.clone()));
-                    Ok(d)
-                } else {
-                    compute_vod_detail(&core, site_id, &key, &rid, allow_disk).await
-                }
+            if let Some(d) = done {
+                Ok((d, true))
             } else {
-                compute_vod_detail(&core, site_id, &key, &rid, false).await
+                match compute_detail_primary(&core, site_id, &key, &rid_trim, &cell, group).await {
+                    Ok((detail, lines_ok)) => {
+                        if is_cancelled(&core, &rid) {
+                            Err(IpcError::new(codes::CANCELLED, "已取消"))
+                        } else {
+                            Ok((detail, lines_ok))
+                        }
+                    }
+                    Err(e) => Err(e),
+                }
             }
         };
-
-        {
-            let mut caches = core.caches.lock().unwrap();
-            // The map holds one Arc and this function holds one; more means waiters are
-            // still queued on the lock, so keep the entry for them to reuse.
-            if Arc::strong_count(&flight_lock) == 2 {
-                caches.detail_locks.remove(&detail_key);
-            }
+        core.cache.release_flight(&lines_key, &lock);
+        let (detail, lines_ok) = outcome?;
+        store_detail(&core, site_id, &key, &detail, lines_ok);
+        if !lines_ok {
+            spawn_empty_lines_fallback(&core, site_id, key.clone(), detail.item.title.clone());
         }
-        outcome
+        if let Ok(ctx) = load_ctx(&core, site_id) {
+            core.track("vod_detail_view", "", &short_hash(&ctx.site_key), json!({ "line_count": detail.lines.len() }));
+        }
+        Ok(detail)
     }
     .await;
     Ok(normalize_result(result))
 }
 
-async fn compute_vod_detail(core: &Arc<AppCore>, site_id: i64, key: &str, rid: &str, persist_disk: bool) -> AppResult<Detail> {
-    let ctx = load_ctx(core, site_id)?;
-    let runtime = spider::runtime_of(&ctx);
-    let detail = if key.starts_with("msearch:") && runtime != SiteRuntime::Maccms {
-        // Douban-style recommendation card: title-only, resolve through other sites' search.
-        let title = msearch_title(key);
-        detail_fallback_by_title(core, ctx.site_id, &title, rid).await?
-    } else {
-        let detail = fetch_detail_for_ctx(core, &ctx, key, "").await?;
-        if detail.lines.is_empty() && runtime != SiteRuntime::Maccms && !detail.item.title.is_empty() && detail.item.title != "未命名" {
-            let title = detail.item.title.clone();
-            match detail_fallback_by_title(core, ctx.site_id, &title, rid).await {
-                Ok(d) => d,
-                Err(_) => detail,
-            }
-        } else {
-            detail
+/// Progressive-loading helper: return whatever is cached right now without
+/// triggering any site request. `detail` is the best available payload (fresh
+/// or stale full lines, else basic metadata with empty lines); `lines_fresh`
+/// is true only when the full line list is fresh.
+#[tauri::command]
+pub fn vod_detail_cache_peek(core: CoreState<'_>, site_id: i64, item_key: String) -> Resp<Value> {
+    let core = core.inner();
+    normalize_result((|| {
+        ensure_compliance(core)?;
+        let key = item_key.trim().to_string();
+        if key.is_empty() {
+            return Ok(json!({ "basic": Value::Null, "detail": Value::Null, "lines_fresh": false }));
         }
-    };
-    if is_cancelled(core, rid) {
-        return Err(IpcError::new(codes::CANCELLED, "已取消"));
-    }
-    {
-        let mut caches = core.caches.lock().unwrap();
-        caches.details.insert((site_id, key.to_string()), (Instant::now(), detail.clone()));
-        if caches.details.len() > 400 {
-            // Drop oldest half to bound memory.
-            let mut keys: Vec<((i64, String), Instant)> = caches.details.iter().map(|(k, (t, _))| (k.clone(), *t)).collect();
-            keys.sort_by_key(|(_, t)| *t);
-            for (k, _) in keys.into_iter().take(200) {
-                caches.details.remove(&k);
+        let lines_hit = core.cache.get(&cache::detail_lines_key(site_id, &key), &detail_lines_policy(&key));
+        let lines_fresh = lines_hit.as_ref().map(|h| h.fresh).unwrap_or(false);
+        let lines_detail = lines_hit.and_then(|h| serde_json::from_value::<Detail>(h.value).ok());
+        let basic_detail = core
+            .cache
+            .get(&cache::detail_basic_key(site_id, &key), &detail_basic_policy(&key))
+            .and_then(|h| serde_json::from_value::<Detail>(h.value).ok());
+        let detail = lines_detail.or_else(|| basic_detail.clone());
+        Ok(json!({
+            "basic": basic_detail,
+            "detail": detail,
+            "lines_fresh": lines_fresh,
+        }))
+    })())
+}
+
+/// Cancel a detail request: mark its id cancelled (checked before persisting
+/// results) and cancel any scheduler waiters still queued under that group.
+#[tauri::command]
+pub fn vod_detail_cancel(core: CoreState<'_>, request_id: String) -> Resp<Value> {
+    let core = core.inner();
+    let rid = request_id.trim().to_string();
+    let mut waiters = 0usize;
+    if !rid.is_empty() {
+        {
+            let mut caches = core.caches.lock().unwrap();
+            if caches.cancelled.len() > 128 {
+                caches.cancelled.clear();
             }
+            caches.cancelled.insert(rid.clone());
         }
+        waiters = core.scheduler.cancel_group(&rid);
     }
-    if persist_disk {
-        write_disk_detail(core, site_id, key, &detail);
-    }
-    core.track("vod_detail_view", "", &short_hash(&ctx.site_key), json!({ "line_count": detail.lines.len() }));
-    Ok(detail)
+    Resp::ok(json!({ "cancelled": true, "waiters_cancelled": waiters }))
+}
+
+/// Invalidate cached playback URLs for one title (they expire quickly and must
+/// never be served stale). Optionally also drops the cached detail line list so
+/// the next open/play fetches a fresh `detailContent` payload.
+#[tauri::command]
+pub fn play_cache_invalidate(
+    core: CoreState<'_>,
+    site_id: i64,
+    item_key: String,
+    line_index: Option<i64>,
+    episode_index: Option<i64>,
+    invalidate_line: Option<bool>,
+) -> Resp<Value> {
+    let core = core.inner();
+    let _ = (line_index, episode_index);
+    normalize_result((|| {
+        ensure_compliance(core)?;
+        let key = item_key.trim().to_string();
+        if key.is_empty() {
+            return Ok(json!({ "invalidated": false }));
+        }
+        let removed = core.cache.invalidate_prefix(&cache::play_url_prefix(site_id, &key));
+        if invalidate_line.unwrap_or(false) {
+            core.cache.invalidate(&cache::detail_lines_key(site_id, &key));
+        }
+        Ok(json!({ "invalidated": removed > 0, "removed": removed }))
+    })())
+}
+
+#[tauri::command]
+pub fn scheduler_stats(core: CoreState<'_>) -> Resp<Value> {
+    let core = core.inner();
+    Resp::ok(json!({
+        "scheduler": core.scheduler.stats(),
+        "cache": core.cache.stats(),
+        "js_workers": core.js_workers.stats(),
+        "generation": core.cache.generation(),
+    }))
 }
 
 async fn search_inner(
@@ -1256,6 +1528,7 @@ async fn search_inner(
     page: u32,
     page_size: u32,
     request_id: String,
+    priority: PriorityCell,
 ) -> AppResult<SearchResult> {
     ensure_compliance(core)?;
     let keyword = keyword.trim().to_string();
@@ -1313,34 +1586,34 @@ async fn search_inner(
         let rid2 = rid.clone();
         let page_s2 = page_s.clone();
         let size_s2 = size_s.clone();
+        let prio2 = priority.clone();
         set.spawn(async move {
             let started = Instant::now();
-            let cache_key = (ctx.site_id, kw.trim().to_lowercase(), page);
+            let cache_key = cache::search_key(ctx.site_id, &kw, page);
             // Short-lived per-site result cache: repeating a search (or paging
-            // back) answers instantly without another upstream round-trip.
-            if let Some(items) = {
-                let caches = core2.caches.lock().unwrap();
-                caches.search_results.get(&cache_key).and_then(|(t, list)| {
-                    if t.elapsed() < Duration::from_secs(180) {
-                        Some(list.clone())
-                    } else {
-                        None
-                    }
-                })
-            } {
+            // back) answers instantly without another upstream round-trip. Only a
+            // fresh entry is served; stale entries trigger a fresh search.
+            if let Some(items) = core2
+                .cache
+                .get(&cache_key, &cache::SEARCH)
+                .filter(|h| h.fresh)
+                .and_then(|h| serde_json::from_value::<Vec<MediaItem>>(h.value).ok())
+            {
                 return (idx, Ok(items), 0);
             }
-            let _permit = core2.search_sem.acquire().await;
             if core2.caches.lock().unwrap().is_cancelled(&rid2) {
                 return (idx, Err(("cancelled".to_string(), String::new())), started.elapsed().as_millis() as i64);
             }
+            let group = Some(rid2.as_str());
             let res: AppResult<Vec<MediaItem>> = match spider::runtime_of(&ctx) {
                 SiteRuntime::Maccms => {
-                    let r = net::site_api_get(
+                    let r = net::site_api_get_prio(
                         &core2,
                         &ctx,
                         &[("ac", "detail"), ("wd", kw.as_str()), ("pg", page_s2.as_str()), ("h", size_s2.as_str())],
                         Duration::from_secs(7),
+                        &prio2,
+                        group,
                     )
                     .await;
                     match r {
@@ -1349,12 +1622,14 @@ async fn search_inner(
                     }
                 }
                 SiteRuntime::JavaSpider => {
-                    let r = spider::invoke(
+                    let r = spider::invoke_prio(
                         &core2,
                         &ctx,
                         "searchContent",
                         json!([kw, false, page_s2]),
                         Duration::from_secs(14),
+                        &prio2,
+                        group,
                     )
                     .await;
                     match r {
@@ -1364,17 +1639,12 @@ async fn search_inner(
                         Err(e) => Err(e),
                     }
                 }
-                SiteRuntime::JsSpider => jsruntime::search(&core2, &ctx, &kw, page).await,
+                SiteRuntime::JsSpider => jsruntime::search_prio(&core2, &ctx, &kw, page, &prio2, group).await,
                 SiteRuntime::Unsupported(r) => Err(runtime_unsupported_err(&r)),
             };
             let out = match res {
                 Ok(items) => {
-                    let mut caches = core2.caches.lock().unwrap();
-                    let now = Instant::now();
-                    if caches.search_results.len() > 512 {
-                        caches.search_results.retain(|_, (t, _)| now.duration_since(*t) < Duration::from_secs(180));
-                    }
-                    caches.search_results.insert(cache_key, (now, items.clone()));
+                    core2.cache.put(&cache_key, &cache::SEARCH, serde_json::to_value(&items).unwrap_or(Value::Null));
                     Ok(items)
                 }
                 Err(e) => {
@@ -1391,7 +1661,7 @@ async fn search_inner(
         let Ok(r) = joined else { continue };
         let idx = r.0;
         if let Some(ctx) = targets.get(idx) {
-            let (status, count, message) = match &r.1 {
+            let (status, count, _message) = match &r.1 {
                 Ok(items) => ("success".to_string(), items.len(), None),
                 Err((st, m)) => (st.clone(), 0, if m.is_empty() { None } else { Some(m.clone()) }),
             };
@@ -1533,22 +1803,28 @@ pub async fn catalog_search(
     page: Option<u32>,
     page_size: Option<u32>,
     request_id: Option<String>,
+    priority: Option<u8>,
 ) -> Result<Resp<SearchResult>, IpcError> {
     let core = core.inner().clone();
     let p = page.unwrap_or(1).max(1);
     let ps = page_size.unwrap_or(20).clamp(1, 60);
-    Ok(normalize_result(search_inner(&core, site_key, keyword, p, ps, request_id.unwrap_or_default()).await))
+    let prio = scheduler::priority_cell(clamp_priority(priority, PRIO_BROWSE));
+    Ok(normalize_result(search_inner(&core, site_key, keyword, p, ps, request_id.unwrap_or_default(), prio).await))
 }
 
 #[tauri::command]
 pub fn catalog_search_cancel(core: CoreState<'_>, request_id: String) -> Resp<Value> {
     let core = core.inner();
-    if !request_id.trim().is_empty() {
-        let mut caches = core.caches.lock().unwrap();
-        if caches.cancelled.len() > 128 {
-            caches.cancelled.clear();
+    let rid = request_id.trim().to_string();
+    if !rid.is_empty() {
+        {
+            let mut caches = core.caches.lock().unwrap();
+            if caches.cancelled.len() > 128 {
+                caches.cancelled.clear();
+            }
+            caches.cancelled.insert(rid.clone());
         }
-        caches.cancelled.insert(request_id.trim().to_string());
+        core.scheduler.cancel_group(&rid);
     }
     Resp::ok(json!({ "cancelled": true }))
 }
@@ -2310,12 +2586,25 @@ pub async fn play_resolve(
     line_index: Option<usize>,
     episode_index: Option<usize>,
     request_id: Option<String>,
+    priority: Option<u8>,
 ) -> Result<Resp<PlayResolveResult>, IpcError> {
     let core = core.inner().clone();
     let result = async {
         ensure_compliance(&core)?;
-        let _ = request_id;
-        media::play_resolve(&core, site_id, item_key, line_index.unwrap_or(0), episode_index.unwrap_or(0)).await
+        let rid = request_id.unwrap_or_default();
+        let rid_trim = rid.trim().to_string();
+        let group = if rid_trim.is_empty() { None } else { Some(rid_trim.as_str()) };
+        let prio = scheduler::priority_cell(clamp_priority(priority, PRIO_USER));
+        media::play_resolve(
+            &core,
+            site_id,
+            item_key,
+            line_index.unwrap_or(0),
+            episode_index.unwrap_or(0),
+            &prio,
+            group,
+        )
+        .await
     }
     .await;
     Ok(normalize_result(result))
@@ -2832,7 +3121,11 @@ pub async fn spider_runtime_stop(core: CoreState<'_>) -> Result<Resp<Value>, Ipc
     let core = core.inner().clone();
     let result: AppResult<Value> = async {
         ensure_compliance(&core)?;
-        crate::spider::runtime_stop(&core).await
+        let out = crate::spider::runtime_stop(&core).await;
+        if out.is_ok() {
+            core.invalidate_site_caches();
+        }
+        out
     }
     .await;
     Ok(normalize_result(result))
@@ -2843,7 +3136,11 @@ pub async fn spider_runtime_restart(core: CoreState<'_>) -> Result<Resp<Value>, 
     let core = core.inner().clone();
     let result: AppResult<Value> = async {
         ensure_compliance(&core)?;
-        crate::spider::runtime_restart(&core).await
+        let out = crate::spider::runtime_restart(&core).await;
+        if out.is_ok() {
+            core.invalidate_site_caches();
+        }
+        out
     }
     .await;
     Ok(normalize_result(result))

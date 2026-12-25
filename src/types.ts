@@ -118,6 +118,20 @@ export interface Detail {
   lines: PlayLine[];
 }
 
+/** Result of `vod_detail_cache_peek`: whatever is cached right now, no network. */
+export interface DetailPeek {
+  basic: Detail | null;
+  detail: Detail | null;
+  lines_fresh: boolean;
+}
+
+/** Emitted by the backend when a background detail refresh completes. */
+export interface VodDetailRefreshedEvent {
+  site_id: number;
+  item_key: string;
+  detail: Detail;
+}
+
 export interface SiteSearchStatus {
   site_id: number;
   site_key: string;

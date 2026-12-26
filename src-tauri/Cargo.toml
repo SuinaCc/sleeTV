@@ -5,6 +5,7 @@ description = "SleeTV Windows cinema client"
 authors = ["SleeTV"]
 edition = "2021"
 rust-version = "1.77"
+license-file = "../LICENSE"
 
 [lib]
 name = "sleetv_lib"

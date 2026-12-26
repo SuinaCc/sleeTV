@@ -101,4 +101,4 @@ SleeTV 是**空壳客户端**，不内置影视资源或默认配置源，不提
 
 ## 许可证
 
-本项目采用 [MIT License](LICENSE)，Copyright (c) 2026 SuinaCc。
+本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)，Copyright (c) 2026 SuinaCc。该许可证为源码可用许可证，不属于 OSI 认可的开源许可证；GitHub 会归类为 Other。
